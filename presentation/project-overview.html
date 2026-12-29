@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Why Auditable Anonymous Voting Is Hard — And Why This Stack Can Do It</title>
+  <style>
+    :root {
+      --bg: #091018;
+      --bg-2: #0f1824;
+      --panel: rgba(255, 255, 255, 0.05);
+      --panel-strong: rgba(255, 255, 255, 0.08);
+      --border: rgba(157, 214, 255, 0.16);
+      --text: #eef5ff;
+      --muted: #9cb3c9;
+      --accent: #6fd0ff;
+      --accent-2: #8ef0c7;
+      --warn: #ffcc74;
+      --danger: #ff7d91;
+      --ok: #8ef0c7;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--sans);
+      background:
+        radial-gradient(circle at top left, rgba(111, 208, 255, 0.14), transparent 28%),
+        radial-gradient(circle at bottom right, rgba(142, 240, 199, 0.12), transparent 32%),
+        linear-gradient(180deg, var(--bg), #05090e 110%);
+      color: var(--text);
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    #progress {
+      position: fixed;
+      inset: 0 auto auto 0;
+      height: 3px;
+      width: 0;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      z-index: 40;
+      transition: width 180ms ease;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 56px 72px 80px;
+      opacity: 0;
+      transform: translateX(42px);
+      transition: opacity 300ms ease, transform 300ms ease;
+      pointer-events: none;
+      overflow-y: auto;
+      gap: 24px;
+    }
+
+    .slide.active {
+      opacity: 1;
+      transform: translateX(0);
+      pointer-events: auto;
+    }
+
+    .slide.prev {
+      transform: translateX(-42px);
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--accent);
+      text-transform: uppercase;
+      font-size: 0.82rem;
+      letter-spacing: 0.14em;
+      font-weight: 700;
+    }
+
+    .eyebrow::before {
+      content: "";
+      width: 42px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--accent));
+    }
+
+    h1 {
+      font-size: clamp(2.8rem, 6vw, 5.2rem);
+      line-height: 0.98;
+      letter-spacing: -0.04em;
+      max-width: 1100px;
+    }
+
+    h2 {
+      font-size: clamp(1.9rem, 4vw, 3rem);
+      line-height: 1.04;
+      letter-spacing: -0.03em;
+      max-width: 980px;
+    }
+
+    p, li, td {
+      color: var(--muted);
+      line-height: 1.58;
+      font-size: 1rem;
+    }
+
+    strong {
+      color: var(--text);
+      font-weight: 700;
+    }
+
+    .lead {
+      font-size: 1.2rem;
+      max-width: 840px;
+      color: #d6e4f3;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+
+    .grid-2, .grid-3, .grid-4 {
+      display: grid;
+      gap: 18px;
+      width: 100%;
+      max-width: 1180px;
+    }
+
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+    .card, .diagram, .stat, .quote, .table-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      backdrop-filter: blur(12px);
+    }
+
+    .card, .quote, .table-wrap { padding: 24px; }
+
+    .card h3, .stat h3 {
+      margin-bottom: 12px;
+      font-size: 1rem;
+      color: var(--text);
+    }
+
+    .stat {
+      padding: 28px 20px;
+      text-align: center;
+    }
+
+    .stat .number {
+      display: block;
+      font-size: 2.6rem;
+      line-height: 1;
+      letter-spacing: -0.04em;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+
+    .diagram {
+      padding: 26px;
+      max-width: 1180px;
+      width: 100%;
+    }
+
+    .diagram-title {
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--accent);
+      margin-bottom: 16px;
+      font-weight: 700;
+    }
+
+    .flow {
+      display: grid;
+      gap: 14px;
+    }
+
+    .flow-4 {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .flow-5 {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+
+    .flow-box {
+      position: relative;
+      padding: 18px;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.03);
+      min-height: 130px;
+    }
+
+    .flow-box h4 {
+      font-size: 0.95rem;
+      margin-bottom: 10px;
+    }
+
+    .flow-box::after {
+      content: "→";
+      position: absolute;
+      top: calc(50% - 10px);
+      right: -11px;
+      color: var(--accent);
+      font-size: 1.4rem;
+      font-weight: 700;
+    }
+
+    .flow-box:last-child::after {
+      display: none;
+    }
+
+    .tradeoff {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .tradeoff .left, .tradeoff .right {
+      padding: 18px;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      min-height: 180px;
+    }
+
+    .tradeoff .left {
+      background: rgba(255, 125, 145, 0.08);
+      border-color: rgba(255, 125, 145, 0.18);
+    }
+
+    .tradeoff .right {
+      background: rgba(142, 240, 199, 0.08);
+      border-color: rgba(142, 240, 199, 0.18);
+    }
+
+    .tradeoff h3 {
+      margin-bottom: 12px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.95rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 12px 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--accent);
+      font-size: 0.82rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    ul {
+      list-style: none;
+      display: grid;
+      gap: 8px;
+    }
+
+    li::before {
+      content: "→ ";
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .mono {
+      font-family: var(--mono);
+      font-size: 0.92rem;
+      color: #d7ebff;
+    }
+
+    .quote {
+      max-width: 920px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .quote::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 4px;
+      background: linear-gradient(180deg, var(--accent), var(--accent-2));
+    }
+
+    .quote p {
+      font-size: 1.2rem;
+      color: var(--text);
+      max-width: 860px;
+    }
+
+    .closing {
+      max-width: 1100px;
+      display: grid;
+      gap: 18px;
+    }
+
+    .footer-bar {
+      position: fixed;
+      right: 22px;
+      bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      z-index: 50;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+
+    .footer-bar button {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .speaker-note {
+      display: none;
+      position: fixed;
+      left: 22px;
+      bottom: 18px;
+      max-width: 430px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 204, 116, 0.24);
+      background: rgba(255, 204, 116, 0.08);
+      color: var(--warn);
+      padding: 10px 14px;
+      font-size: 0.78rem;
+      line-height: 1.45;
+      z-index: 50;
+      font-family: var(--mono);
+    }
+
+    body.show-notes .speaker-note {
+      display: block;
+    }
+
+    @media (max-width: 980px) {
+      .slide { padding: 34px 20px 86px; }
+      .grid-2, .grid-3, .grid-4, .flow-4, .flow-5, .tradeoff {
+        grid-template-columns: 1fr;
+      }
+      .flow-box::after {
+        content: "↓";
+        top: auto;
+        bottom: -18px;
+        right: calc(50% - 7px);
+      }
+      .flow-box:last-child::after {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="progress"></div>
+
+  <section class="slide active">
+    <div class="eyebrow">Auditable Voting</div>
+    <div class="pill-row">
+      <span class="pill">Anonymous ballots</span>
+      <span class="pill">Public auditability</span>
+      <span class="pill">Static client</span>
+      <span class="pill">Nostr + blind signatures</span>
+    </div>
+    <h1>Why auditable anonymous voting is hard, and why this stack can make it work</h1>
+    <p class="lead">The usual failure mode is simple: either the operator can tell who voted for what, or outsiders cannot independently verify the result. This project is trying to avoid both failures at the same time.</p>
+    <div class="quote">
+      <p>The trick is not “private voting” or “public auditing” alone. The trick is separating <strong>authorisation</strong> from <strong>ballot publication</strong> without losing verifiability.</p>
+    </div>
+    <p class="lead">The shipped client keeps things comfortable as well: a light theme by default, a calm dark theme via the sun/moon toggle beside How it works, and the choice remembered per browser and shared with the offline demo. First visits always start light rather than following the system colour-scheme preference.</p>
+    <p>The offline demo shares the application's palette, bundled fonts and controls. It uses task-focused screens with concise hints; deeper explanations stay in optional help.</p>
+    <p>The live editor places each follow-up's parent link and themed answer condition before its number and prompt. Results cards, overview and submitted-answer details retain matching labels such as Q1, Q1-A, Q2 and Q2-A, including when filtered.</p>
+    <p>Organiser flow: Prepare → Guardian → Voters → Results. Guardian names the delegated audit-proxy worker, not a proxy voter. Title and description stay visible; a non-blank description is required to go live. Questionnaire ID is inside Questionnaire settings. Back/Next only navigates. Optional settings and explanations expand on demand; voter management and results use separate workspaces. Publishing, invitations and code generation remain explicit actions.</p>
+    <p>Paper instructions open as a separate A4 HTML document, ready to download, print or save as PDF. The expiry picker follows the theme; local input prints as UTC. Codes use a 5–5 format and ten entry boxes with automatic focus advance and paste support. The master-list field is compact without limiting ID length. Downloads contain admission codes and roster numbers: keep them private.</p>
+    <p>Try the pre-filled questions, edit their wording or add required Yes/No questions before the simulated Go Live. Added answers appear in released records and results; reset restores the sample.</p>
+    <div class="speaker-note">Open with the contradiction. Frame the entire deck as resolving a three-way tension: privacy, auditability, and deployability.</div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">General Audience Opening</div>
+    <h2>Start with the voting-room story, not the protocol</h2>
+    <p class="lead">A non-technical audience only needs three ideas at first: the organiser checks who may vote, the voter submits privately, and watchers can check the count afterwards.</p>
+    <div class="grid-3">
+      <div class="card">
+        <h3>Organiser</h3>
+        <p>Creates the questionnaire, shares a QR invite, approves voters when needed, and publishes the result.</p>
+      </div>
+      <div class="card">
+        <h3>Voter</h3>
+        <p>Opens the invite, waits while the request is verified, answers, and submits once.</p>
+      </div>
+      <div class="card">
+        <h3>Watcher</h3>
+        <p>Opens Observer and checks that the public accepted responses match the published result.</p>
+      </div>
+    </div>
+    <div class="quote">
+      <p>The closing line: eligibility is checked before voting, the vote is submitted privately, and the public can still check the count.</p>
+    </div>
+    <div class="speaker-note">Use this slide for non-technical meetings. Replace organiser with organiser, observer with watcher, and blind credential with private ballot pass.</div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">The Core Problem</div>
+    <h2>Online voting pulls in four directions at once</h2>
+    <div class="grid-4">
+      <div class="stat">
+        <span class="number">1</span>
+        <h3>Eligibility</h3>
+        <p>Only real, allowed participants should be able to vote.</p>
+      </div>
+      <div class="stat">
+        <span class="number">2</span>
+        <h3>Anonymity</h3>
+        <p>No organiser should be able to map a public ballot back to the voter.</p>
+      </div>
+      <div class="stat">
+        <span class="number">3</span>
+        <h3>Uniqueness</h3>
+        <p>Each voting credential must be spendable once, with deterministic conflict resolution.</p>
+      </div>
+      <div class="stat">
+        <span class="number">4</span>
+        <h3>Auditability</h3>
+        <p>Any observer should be able to recompute the tally from public evidence.</p>
+      </div>
+    </div>
+    <div class="tradeoff">
+      <div class="left">
+        <h3>Common bad shortcut</h3>
+        <ul>
+          <li>Operator checks identity</li>
+          <li>Operator also sees the vote</li>
+          <li>Audit depends on trusting the server</li>
+        </ul>
+      </div>
+      <div class="right">
+        <h3>What we actually need</h3>
+        <ul>
+          <li>Voter proves they may vote</li>
+          <li>Operator issues a credential without learning the final token</li>
+          <li>Ballot is public, but unlinkable</li>
+        </ul>
+      </div>
+    </div>
+    <div class="speaker-note">This slide explains why the problem is structurally hard, not just under-engineered.</div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">Why Most Systems Fail</div>
+    <h2>The awkward truth: normal web architecture is biased against private verifiable voting</h2>
+    <div class="grid-3">
+      <div class="card">
+        <h3>Central database bias</h3>
+        <p>Traditional apps want one backend to know identity, authorisation, current state, and final outcome. That is convenient for product teams and bad for ballot secrecy.</p>
+      </div>
+      <div class="card">
+        <h3>Authentication leakage</h3>
+        <p>If the same identity that authenticates also publishes the vote, anonymity is gone. If the identity disappears too early, eligibility becomes hard to prove.</p>
+      </div>
+      <div class="card">
+        <h3>Audit theater</h3>
+        <p>Many “auditable” systems still require trusting server logs, private tables, or privileged access. That is not public verification.</p>
+      </div>
+    </div>
+    <div class="diagram">
+      <div class="diagram-title">The impossible-looking loop</div>
+      <div class="flow flow-4">
+        <div class="flow-box">
+          <h4>Know the voter</h4>
+          <p>to enforce eligibility</p>
+        </div>
+        <div class="flow-box">
+          <h4>Forget the voter</h4>
+          <p>before the ballot is public</p>
+        </div>
+        <div class="flow-box">
+          <h4>Keep a public record</h4>
+          <p>so observers can recompute</p>
+        </div>
+        <div class="flow-box">
+          <h4>Reject duplicates</h4>
+          <p>without deanonymising the token</p>
+        </div>
+      </div>
+    </div>
+    <div class="speaker-note">This is where the audience should feel the tension, not just hear a feature list.</div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">Shipped Questionnaire Workflow</div>
+    <h2>Admission is not submission. Queue receipt is not final inclusion.</h2>
+    <div class="diagram">
+      <div class="diagram-title">Organiser → issuer → voter → publication → observer</div>
+      <div class="flow flow-5">
+        <div class="flow-box"><h4>Define</h4><p>Publish questions, eligibility and any signed private-worker policy.</p></div>
+        <div class="flow-box"><h4>Admit</h4><p>General/private invite or paper code + number. Issuer checks eligibility.</p></div>
+        <div class="flow-box"><h4>Issue</h4><p>Browser or Linux worker returns blind signatures. Voter unblinds locally.</p></div>
+        <div class="flow-box"><h4>Answer</h4><p>Complete applicable questions. Paper values never enter the anonymous ballot.</p></div>
+        <div class="flow-box"><h4>Verify</h4><p>Observer checks released proofs, duplicates and the final tally.</p></div>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="card"><h3>Private publication branch</h3><p>Valid signed routing and matching queue/release delegation → encrypted worker intake → durable queue receipt → threshold/deadline → shuffled public batch. Organiser sees aggregate progress; the worker can observe arrival metadata.</p></div>
+      <div class="card"><h3>Normal publication branch</h3><p>Absent, invalid or mismatched private routing → normal public ballot route. Do not assume timing privacy. Reusable signed admission grants remain future work.</p></div>
+    </div>
+    <div class="speaker-note">Canonical guide: docs/voting-workflow.md; deployed browser edition: /voting-workflow.html. Start demo opens /demo.html, an isolated offline simulation; ordinary app operations are real. Paper rounds require organiser-controlled closure.</div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">The Thesis</div>
+    <h2>Make authorisation private, make ballots public, and make the bridge between them blind</h2>
+    <div class="diagram">
+      <div class="diagram-title">The separating line that makes the system possible</div>
+      <div class="flow flow-5">
+        <div class="flow-box">
+          <h4>Real identity</h4>
+          <p>Voter proves they belong in the eligible set.</p>
+        </div>
+        <div class="flow-box">
+          <h4>Blind issuance</h4>
+          <p>Organiser signs a blinded message, not the final token.</p>
+        </div>
+        <div class="flow-box">
+          <h4>Local assembly</h4>
+          <p>Voter unblinds and combines shares in the browser.</p>
+        </div>
+        <div class="flow-box">
+          <h4>Ephemeral ballot</h4>
+          <p>Vote is published from a fresh key, not the long-term identity.</p>
+        </div>
+        <div class="flow-box">
+          <h4>Public audit</h4>
+          <p>Anyone checks validity, uniqueness, and tally from relay data.</p>
+        </div>
+      </div>
+    </div>
+    <div class="quote">
+      <p>Blind signatures are the privacy hinge. They let an organiser authorise a vote <strong>without learning the exact credential that will later be spent in public</strong>.</p>
+    </div>
+    <div class="speaker-note">This is the core design claim. Everything else is support infrastructure around this separation.</div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">Why Nostr</div>
+    <h2>Nostr gives you a signed event fabric instead of a single authoritative server</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h3>What Nostr contributes</h3>
+        <ul>
+          <li>Public, signed event publication for rounds, ballots, and results</li>
+          <li>Organiser-control carrier events for round proposals, commits, tally coordination, and recovery checkpoints</li>
+          <li>Private encrypted mailbox objects for issuance requests, ticket delivery, and ticket acknowledgements, with stable ids and relay-history backfill</li>
+          <li>Normal NIP-17 gift-wrapped direct messages now provide a voter-to-organiser helpline and organiser replies from Messages; the voter conversation opens as a dedicated page without unmounting or showing the questionnaire</li>
+          <li>In initial course-feedback mode, acknowledgements are diagnostic and valid ballot acceptance is the completion signal</li>
+          <li>Ballot events now carry stable `request_id` / `ticket_id` lineage so organiser mapping and harness acceptance counts follow Rust truth</li>
+          <li>Ticket scheduler now surfaces first-send vs resend queue diagnostics with env-tunable concurrency and retry age for live reliability tuning</li>
+          <li>Observation recovery now tracks live vs backfill visibility and resend-recovered tickets in top-level harness output</li>
+          <li>Startup control diagnostics now capture publish payloads, precise-vs-broad startup reads, and relay write/read overlap before mailbox tuning</li>
+          <li>Single-organiser runs now bypass MLS startup waits and use deterministic control readiness for round setup gating</li>
+          <li>Blind-key stalls are now classified as not-attempted vs publish/observe/apply failures with event and relay diagnostics</li>
+          <li>Questionnaire protocol scaffolding now exists for private response bundles, state transitions, and public aggregate result events</li>
+          <li>The organiser screen now uses Setup, Voting, and Settings tabs, with live result totals, per-question bars, text responses, and participant rows in Voters -> Participants alongside explicit publish readiness checks; pending access rows can be assigned Ballot and Proxy voter settings before approval</li>
+          <li>Organiser and Observer show provisional answers as live and submitted ballots as published immediately; the final public result summary remains the auditable closing record</li>
+          <li>Results default to a plain, human-readable view — total counts plus a per-question demographic breakdown (community/country tallies) — with the verifiable re-foldable result hash and downloadable result pack kept behind a "Verification pack (auditors)" link for auditors</li>
+          <li>Questionnaire drafts now support ranked-choice questions as ordered preferences; result summaries score rankings as points where the highest total is preferred</li>
+          <li>Invited voters now discover active questionnaire ids (`open`/`published`) from one public organiser announcement, so voter questionnaire selection can auto-populate without per-voter metadata DMs</li>
+          <li>Voter Vote now stays disabled until announced questionnaire ids are verified as publicly readable (`definition` + `open`/`published` state)</li>
+          <li>Questionnaire reads now use direct live subscriptions with one startup backfill plus one bounded retry, and expose per-voter discovery timing diagnostics for startup failures</li>
+          <li>Voter questionnaire responses now stay intact when the blind ballot credential or same-questionnaire definition refresh arrives</li>
+          <li>Paper ballots print Crockford codes, master-list numbers, UTC expiry and conditional instructions, with no voter private key. Only the combined election/number/code admission hash and redemption state persist; no separate master-list hash or roster mapping is kept. Duplicate checks cover only the open print batch. After reload, regenerated codes cannot revoke earlier codes and both may admit requests until redeemed, expired or explicitly revoked by admission key. Avoid repeat batches for the same roster. Legacy roster identifiers and unknown admission metadata are removed. Voters request then await a blind credential; anonymous ballots contain neither paper value.</li>
+          <li>Paper entry is on Vote and remains available for pending-request correction, retaining request IDs and recovery secrets. Redemption alone records the bound voter npub and admits all applicable bundle scopes for that voter. Paper grants are Main-only unless the organiser assigns a group, enforced before consumption by browser and worker. Paper-only and mixed rounds keep scanning; count-based close/summary stays disabled while non-revoked paper admissions remain configured, including expired admissions. The organiser controls closure, avoiding premature completion and double-counting redeemed whitelist entries.</li>
+          <li>Course-feedback organiser mode now bypasses legacy live-round, blind-key, and ticket queue gating when accepting questionnaire responses</li>
+          <li>Course-feedback harness runs now use batch-gated enrolment/submission waves (`LIVE_BATCH_SIZE`, default 5) with checkpointed progress instead of all-voter cold-start fanout</li>
+          <li>Organiser questionnaire response observation now falls back to bounded kind-only reads plus local questionnaire-id filtering when tag-indexed relay reads are unreliable</li>
+          <li>Voter questionnaire submissions now spend RSABSSA blind-signed credentials from a fresh ephemeral response npub; new questionnaires sign credential allowed scopes, and delegated issuers privately plan and bundle a proxy voter's second independent credential with the same scopes</li>
+          <li>Voter mailbox reads now key by `request_id` with immutable per-request mailbox bindings, plus read/backfill mailbox consistency diagnostics</li>
+          <li>Backup/restore now uses encrypted full-state namespace snapshots for questionnaire definitions, drafts, invites, responses, relay/proxy settings, and actor state</li>
+          <li>Optional NIP-65 inbox/outbox hints for non-blind relay discovery; blind credential DMs use the configured private relay set directly</li>
+          <li>Relay diversity instead of one central database</li>
+          <li>Portable identities and signed announcements</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Why that matters here</h3>
+        <ul>
+          <li>Observers can read the same public state as organisers</li>
+          <li>Observers can now scope rounds by lead organiser, organiser npub, and free-text search (npub/round ID/prompt), while visible-page polling keeps selected-round submissions current and manual Refresh remains available for immediate reloads</li>
+          <li>Static clients can participate without a proprietary backend</li>
+          <li>Roster membership stays organiser-local/private; public questionnaire announcements carry the active questionnaire, not the admitted-voter list</li>
+          <li>The lead organiser can push share-index assignments to sub-organisers before issuance starts</li>
+          <li>Each organiser now sends its own ticket share directly to the voter</li>
+          <li>Non-lead ticket sends are slightly staggered by share index to reduce same-recipient relay bursts</li>
+          <li>Automatic follow, blind-request, ticket, and acknowledgement sends now use random 0-30s human-style pacing with slower retries</li>
+          <li>Questionnaire invite links now default to the current page host, can be shared from the organiser Session tab by copy, QR, or native share without a service account, make the General QR/link open Vote directly and request a ballot automatically, and support private links inside Voters with notes, share controls, QR codes, automatic ballot requests, and a configurable limit of 1 to 10,000 distinct claimants. Each claimant receives an independent blind ballot; the organiser keeps claimant identities locally while the public link status publishes only aggregate capacity and redemption count. New private links carry the bearer code only in <code>#invite_code=...</code>; the app immediately scrubs private-code aliases from query and fragment into the current history entry, while previously issued query-string links remain accepted. Invite handling also supports an organiser-local invited-voter roster with notes where every participant is projected into later questionnaires until removed, with one public questionnaire announcement, keeps the organiser questionnaire selector at the top of Session for switching and at the top of Questionnaire pages for the live active draft or published item with published setup fields shown read-only, supports an Add session shortcut under Questionnaire that appears when the organiser has invited voters to carry forward, generates a fresh questionnaire ID, and publishes straight to invited voters, supports personalised links for invited voter npubs, opens Vote after signer login, completes voter login from the public questionnaire id without scanning old encrypted invite DMs, starts bare Voter pages from a neutral Join screen instead of restoring stale organiser targets, scopes public-link voter Messages to the active organiser, hides questionnaire-link-only invite DMs from the voter helpline inbox/unread badge, shows repeated invited questionnaires in a Voter selector with Answer next, preserves the same ballot-request id until issuance arrives, and lets organisers require encrypted free-text responses</li>
+          <li><strong>Start demo</strong> on the home screen and in the account menu opens an isolated, repeatable offline sandbox: four roles and nine chapters for paper admission, conditional answers, receipts, batches, simulated recovery and fixture reconciliation. No live identities, stored election data, messages or payments. Only the saved theme is shared; reset/reload starts the election over. Assets must first load, or be served locally for a cold offline start. Signatures, encryption, relay delivery and disk durability are not tested. Reusable signed admission grants remain future work. The live resident-email surface uses fresh paper-compatible credentials and coordinator-side delivery, but its real provider and recipient-device path still requires a controlled rehearsal.</li>
+          <li>Organiser Voting now shows private invites, pending access requests, and received vote/result rows together in Voters -> Participants, with the submitted-vote search moved into that roster for the selected questionnaire</li>
+          <li>Android signer flows now prefer Amber through NIP-46 when available so `get_public_key`, `sign_event`, `nip04`, and `nip44` operations stay on one signer identity, with capability permissions requested up front</li>
+          <li>The login gateway now defaults to Observer, orders roles as Observer / Organiser / Voter, and keeps existing-profile login behind NOS2X-FOX or Amber, nsec, and Advanced Nostr Connect actions</li>
+          <li>Account menus, response rows, and backup filenames now show deterministic three-word BIP39-list labels for matching a local profile, anonymous response identity, or backup; the label is not a BIP39/NIP-06 mnemonic and cannot restore an nsec on its own</li>
+          <li>Blind request and issuance DMs now resolve recipient `kind:10050` NIP-17 relay hints before a small static fallback relay set, while public submission decisions are the normal acceptance signal</li>
+          <li>Voter ballot progress now separates signer account from voting identity, and organiser automatic queue checks are single-flight to reduce overlapping relay work</li>
+          <li>Voter Join, Vote, Messages, and Settings now live in the top Menu alongside the app version and How it works link; the Vote section remains available for browsing current and older invited questionnaires, and silent invite polling no longer forces users out of the current section</li>
+          <li>Voter Settings now shows ballot details while taking part, exposing request, credential, submission, and timing fields for debugging without exposing private keys or token secrets</li>
+          <li>Voter ballot resend now keeps the same blind-request id while prompting the organiser to republish the existing credential DM, only shows the manual resend action after a 20-second wait, and blind-request/submission sends are only marked sent after confirmed relay acceptance</li>
+          <li>Questionnaire request and issuance use bundled ballot-index blind request/issuance DMs with public definition references, gzip+base64url compressed bundle envelopes for large private bundles, explicit plain JSON fallback, and acknowledgements that advance organiser participant state to Ballot received only after every direct or proxy-issued credential arrives. Ballot received is terminal for the admitted identity; submissions, answers, finalisation, and acceptance remain anonymous. Signed credential scopes restore restricted-question visibility after entry through a general public link, while shared recipient-scoped websocket inboxes, sticky successful relay subsets, and bounded foreground recovery avoid unbounded resend churn.</li>
+          <li>Organiser Setup now accepts per-questionnaire relay hints; non-default sets are written into public questionnaire metadata and voters prefer them after loading the definition</li>
+          <li>Signed-in voters with no active invite now do a low-rate automatic invite refresh, and shared inboxes suppress duplicate relay copies before signer decrypt to reduce bunker churn</li>
+          <li>Signer-backed ballot waits now mostly re-arm DM subscriptions and only fall back to low-rate mailbox refresh reads, cutting Amber bunker/rate-limit churn while still recovering when push delivery is missed; repeated scans also reuse cached signer DM decrypts instead of re-hitting Amber for the same gift wrap</li>
+          <li>Blind issuance discovery now does one broader relay fallback scan when the narrow recipient relay subset is empty, reducing cases where Amethyst sees a ballot before the vote UI does</li>
+          <li>Credential delivery now mixes recipient relay hints with fallback relays, widens publish fanout, and retries issued credentials until the voter submits</li>
+          <li>Published questionnaire definitions include the blind-signing public key, are cached locally, and are referenced by invites and credential issuances, so linked voters can request ballots even when historical invite DMs are unavailable</li>
+          <li>Protocol v2 questionnaire rounds are now driven by public submissions + public organiser decisions, while legacy rounds remain dual-read for migration safety</li>
+          <li>Observers can run an explicit historic questionnaire search when older published rounds or public response payloads are outside the default recent scan window</li>
+          <li>Observers now discover recent public questionnaires through kind-only backfill when no questionnaire ID is selected, then show state and published response totals where available</li>
+          <li>Use <strong>Add follow-up question</strong> on a yes/no or multiple-choice parent: the editor inserts and links it automatically, retaining the parent's voter group and ballot slot. Follow-ups are inset inside the parent's card as <strong>1-A</strong>, <strong>1-B</strong>, and so on. The parent link and themed answer condition come first, above the child's number, type and prompt. Standalone questions keep whole-number labels. Parent arrows move the whole branch; child arrows reorder siblings. Stored question IDs do not change. Choose the triggering answer; <strong>Make standalone</strong> removes the link. Conditional follow-ups use answers in the same submitted ballot. All specified options must match. Navigation skips hidden questions and submissions omit their saved answers. Hidden ancestors cannot reveal descendants. Browser and public/private worker checks reject hidden answers, malformed values, and missing visible required answers within credential coverage.</li>
+          <li>Organiser publication now makes a bounded relay check for an existing questionnaire ID, blocks a different definition, and treats an identical organiser definition as a retry; Observer retains same-ID history with an initial/original selector labelled by creator, event, publication time, and question count, uses that selection for questions and proof checks, and can pin it through questionnaire, organiser, and definition URL parameters</li>
+          <li>Published questionnaire summaries now carry canonical per-response refs or a verified two-mirror Blossom CSV result-pack pointer, with spreadsheet-readable responder rows and audit columns when public response events are fragmented across relays</li>
+          <li>For answered questions, Next advances immediately and quietly retries public provisional responses in the background for each applicable credential, giving Organiser and Observer replaceable muted live chart markers without treating those hints as accepted blind-token votes</li>
+          <li>The audit proxy can publish to a dedicated hot relay first, then drip-feed handled public responses and result events to configured public archive relays</li>
+          <li>Observer round search and `Submitted Votes` filtering now support Submission/Response ID or Submittor identity, invalid rows are hidden by default behind `Show invalid votes`, and visible invalid rows show their rejection reason</li>
+          <li>Organiser and Observer now both hydrate proxy-accepted public response rows from relay submissions and decisions; Organiser decrypts encrypted answer details automatically when its local key is available, while Observer can locally decrypt when the matching organiser `nsec` is deliberately supplied</li>
+          <li>Organiser and Observer locally re-check public blind-token proofs and ignore stale invalid-token-proof decisions when the proof verifies against the questionnaire definition</li>
+          <li>General invite links create one browser-local voter identity while private links preserve the saved identity across refresh; submitted voters see their responder marker pattern and expandable QR directly on the Vote page</li>
+          <li>Submit returns incomplete ballots to the earliest missed required question</li>
+          <li>Worker private and delegated relays now complete a bounded readiness check before use; mailbox ticket publishes keep one deterministic anchor relay, rotate secondary relays by recipient, and temporarily cool down relays that rate-limit</li>
+          <li>Organiser follower rows now expose per-ticket relay publish diagnostics for debugging delivery gaps</li>
+          <li>The default path currently prefers a tight curated relay set over broad hint expansion</li>
+          <li>Reads and live subscriptions are kept to a smaller primary subset, with tag-filtered paginated public questionnaire reads, consolidated organiser/voter/observer questionnaire subscriptions, adaptive blind-DM history reads, capped foreground DM/mailbox read fanout, a shared relay circuit breaker, browser WebSocket caps, and a shorter organiser startup burst to reduce relay-side `too many concurrent REQs` and browser WebSocket pressure</li>
+          <li>Small live runs are now much stronger than large public-relay committee runs</li>
+          <li>Coordinator resident email admission uses one <strong>Import</strong> action for either an editable contact roster or sender results, a 24-hour <strong>Set defaults</strong> action, and one context-sensitive <strong>Export</strong> for contacts or the exact-code bundle. It generates the same ten-character single-use credentials as paper access with codes masked until deliberately revealed. A loopback-only local companion serves the coordinator app and adds <strong>Send emails</strong>, delivering one recipient-specific message through SMTP or cashu.email while keeping credentials in the server process. Each message includes the public voter link, master-list number, code, expiry and numbered instructions. Live provider deliverability and separate-device redemption still require a controlled rehearsal as described in <a href="https://github.com/tidley/auditable-voting/blob/main/docs/otp-delivery.md">the coordinator runbook</a>.</li>
+          <li>The protocol remains inspectable by any third party</li>
+        </ul>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Need</th>
+            <th>Why a normal app server is weak here</th>
+            <th>Why Nostr helps</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Shared round state</strong></td>
+            <td>Server logs become the source of truth</td>
+            <td>Round announcements and results are public signed events</td>
+          </tr>
+          <tr>
+            <td><strong>Independent audit</strong></td>
+            <td>Requires privileged API or database access</td>
+            <td>Observers subscribe to the same public relay data</td>
+          </tr>
+          <tr>
+            <td><strong>Client portability</strong></td>
+            <td>Heavy backend dependency</td>
+            <td>Static Pages client can still participate and verify</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="speaker-note">Keep this grounded: Nostr is not magic, but it is a strong fit for shared public protocol state.</div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">Why This Stack Specifically</div>
+    <h2>Each piece covers a different failure mode</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Layer</th>
+            <th>Chosen tech</th>
+            <th>Why it belongs here</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Public state</strong></td>
+            <td>Nostr relays</td>
+            <td>Signed round announcements, ballots, and results become publicly inspectable.</td>
+          </tr>
+          <tr>
+            <td><strong>Private coordination</strong></td>
+            <td>Rust/Wasm organiser-control seam over Nostr carriers</td>
+            <td>Round-open agreement, replay, and organiser state transitions now run through a deterministic engine instead of ad hoc UI logic.</td>
+          </tr>
+          <tr>
+            <td><strong>Private issuance</strong></td>
+            <td>NIP-17 gift-wrapped DMs with local fallback</td>
+            <td>Blind requests, blind responses, ballot submissions, acceptance results, and voter-organiser helpline messages move privately over relay DMs across browser/device contexts, with mailbox fallback retained for same-browser recovery.</td>
+          </tr>
+          <tr>
+            <td><strong>Credential privacy</strong></td>
+            <td>Blind-signature issuance</td>
+            <td>Organiser authorises without learning the final spend token.</td>
+          </tr>
+          <tr>
+            <td><strong>Ballot unlinkability</strong></td>
+            <td>Ephemeral ballot keys</td>
+            <td>The long-term voter identity is not the public voting identity.</td>
+          </tr>
+          <tr>
+            <td><strong>Trust reduction</strong></td>
+            <td>Multiple organisers</td>
+            <td>Threshold issuance and public comparison reduce single-operator power.</td>
+          </tr>
+          <tr>
+            <td><strong>Deterministic core</strong></td>
+            <td>Rust/Wasm engine</td>
+            <td>Organiser control plus the voter, organiser, and observer public-state replay can now move out of ad hoc UI code into one deterministic core, with versioned snapshots and Rust-derived replay diagnostics.</td>
+          </tr>
+          <tr>
+            <td><strong>User control</strong></td>
+            <td>Browser + IndexedDB + passphrase protection</td>
+            <td>Static clients can hold local state and work without a proprietary app server, while still protecting backup/export flows.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="speaker-note">Make the stack feel engineered rather than accidental. Each component earns its place.</div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">Threshold Model</div>
+    <h2>Multiple organisers make fraud harder and auditing more meaningful</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h3>What threshold issuance changes</h3>
+        <ul>
+          <li>The round defines the authorised organiser roster</li>
+          <li>Each organiser announces a per-round blind key</li>
+          <li>The voter gathers enough distinct shares to reach threshold <span class="mono">T of N</span></li>
+          <li>The final ballot is valid only if enough authorised organisers participated</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>What observers gain</h3>
+        <ul>
+          <li>They can verify the ballot used the right roster for that round</li>
+          <li>They can reject shares from unauthorised organisers</li>
+          <li>They can compare public tallies across organisers</li>
+          <li>They can detect censorship or inflation by divergence</li>
+        </ul>
+      </div>
+    </div>
+    <div class="diagram">
+      <div class="diagram-title">Trust distribution</div>
+      <div class="flow flow-4">
+        <div class="flow-box">
+          <h4>Organiser A</h4>
+          <p>Per-round blind key + share</p>
+        </div>
+        <div class="flow-box">
+          <h4>Organiser B</h4>
+          <p>Per-round blind key + share</p>
+        </div>
+        <div class="flow-box">
+          <h4>Voter</h4>
+          <p>Combines enough shares locally</p>
+        </div>
+        <div class="flow-box">
+          <h4>Observer</h4>
+          <p>Checks threshold and organiser set from public state</p>
+        </div>
+      </div>
+    </div>
+    <div class="speaker-note">The audience should come away understanding that multiple organisers are not ornamentation; they change the trust model.</div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">End-to-End Flow</div>
+    <h2>Why the system is possible: every phase has a clear public/private boundary</h2>
+    <div class="diagram">
+      <div class="diagram-title">Protocol phases</div>
+      <div class="flow flow-5">
+        <div class="flow-box">
+          <h4>0. Organiser control</h4>
+          <p>Private over Nostr carriers: typed draft / proposal / commit events replayed in Rust/Wasm until round open is agreed.</p>
+        </div>
+        <div class="flow-box">
+          <h4>1. Publish round</h4>
+          <p>Public on Nostr: question, voting ID, threshold, and authorised organisers, but only after organiser control reaches agreement.</p>
+        </div>
+        <div class="flow-box">
+          <h4>2. Announce blind keys</h4>
+          <p>Public on Nostr: per-round organiser keys signed by stable identities.</p>
+        </div>
+        <div class="flow-box">
+          <h4>3. Issue blind shares</h4>
+          <p>Private over mailbox objects: blinded request in, blind signature share out, acknowledgement back through the same mailbox lineage.</p>
+        </div>
+        <div class="flow-box">
+          <h4>4. Publish ballots</h4>
+          <p>Public rounds use an ephemeral-key vote. Questionnaires submit privately from a fresh ephemeral response npub with the unblinded credential.</p>
+        </div>
+        <div class="flow-box">
+          <h4>5. Recompute tally</h4>
+          <p>Anyone audits validity, duplicate rejection, and final totals.</p>
+        </div>
+      </div>
+    </div>
+    <div class="grid-3">
+      <div class="card">
+        <h3>Private</h3>
+        <p>Organiser control messages, eligibility proofing, blind issuance requests, blind signature responses, local secrets.</p>
+      </div>
+      <div class="card">
+        <h3>Public</h3>
+        <p>Round metadata, organiser roster, ballot stream, accepted tally logic, results. The public ballot must reveal enough to verify, but not enough to reconnect it to issuance.</p>
+      </div>
+      <div class="card">
+        <h3>Local only</h3>
+        <p>Unblinding, token assembly, ephemeral ballot key generation, user-side backup and restore.</p>
+      </div>
+    </div>
+    <div class="speaker-note">This slide is the concrete “how.” If the room only remembers one architecture slide, it should be this one.</div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">Auditing</div>
+    <h2>The system is only credible if outsiders can reconstruct the result themselves</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h3>What an observer reads</h3>
+        <ul>
+          <li>Round announcement and organiser roster</li>
+          <li>Per-round blind-key announcements</li>
+          <li>Public ballot events</li>
+          <li>Final results from organisers</li>
+          <li>Optional local decrypt input for encrypted answer details</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>What an observer checks</h3>
+        <ul>
+          <li>Was each ballot bound to the correct round?</li>
+          <li>Did it meet threshold from authorised organisers only?</li>
+          <li>Was the token spent more than once?</li>
+          <li>Does the public tally match the accepted valid ballots?</li>
+        </ul>
+      </div>
+    </div>
+    <div class="quote">
+      <p>“Observer” is not an administrator role. It is the proof that the protocol state is public enough to be challenged by anyone.</p>
+    </div>
+    <div class="speaker-note">This connects directly to the new Observer screen in the client: auditability is a protocol property, not just a dashboard feature.</div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">Limits</div>
+    <h2>This is possible, but only if the hard edges are treated as protocol work, not UI polish</h2>
+    <div class="grid-3">
+      <div class="card">
+        <h3>Relay reality</h3>
+        <p>Public relays are lossy, delayed, and uneven. The client must reconcile history, not trust live delivery alone.</p>
+      </div>
+      <div class="card">
+        <h3>Key custody</h3>
+        <p>If organiser signing keys sit unprotected in the browser, the privacy math is irrelevant. Local secret handling matters.</p>
+      </div>
+      <div class="card">
+        <h3>Canonical spend rules</h3>
+        <p>“First valid spend wins” only works if every verifier computes “first” the same way from public data.</p>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>What this stack can do well</h3>
+        <ul>
+          <li>Publicly auditable rounds and ballots</li>
+          <li>Static client deployment</li>
+          <li>Optional downloadable Rust audit proxy runtime with one-click setup, shareable autoconfigured launchers that refresh the helper binary, and Advanced CLI path (outbound-only relay mode). Active configuration is an organiser-authenticated private DM containing the exact definition and an increasing per-delegation version; workers persist the latest version and reject delayed updates without scanning public delegation or definition history.</li>
+          <li>An optional signed private-worker definition can require durable private-ballot receipts, threshold-or-deadline release, shuffled worker-signed public ballots, aggregate batch records, and aggregate-only progress. With a matching private-queue delegation, voters use only its signed DM relays and show Queued privately only after a matching encrypted worker receipt; invalid or absent routing stays public.</li>
+          <li>Organiser invites and worker configuration use the latest organiser-signed public definition event ID and exact published JSON hash, keeping organiser, voter, and proxy aligned instead of referencing browser-local draft state</li>
+          <li>Voters can switch English, French and Tamil without losing answers or conditional rules. Published text fields remain English strings with optional sibling <code>translations</code> fields. Invalid optional translations fall back to English. The existing sorted-key JSON hash covers all supplied fields, including translations, without changing legacy hashes. Browser and worker use the same published definition. Paper printouts and some secondary screens and diagnostics use English.</li>
+          <li>Voter proxy discovery requires the delegation payload and signed event author to match the organiser in the invite, so reused questionnaire IDs cannot redirect ballot requests across organisers; public proxy routing is published only after the initial private worker configuration reaches a relay</li>
+          <li>Delegated ballot requests go directly from voter to issuer proxy; authenticated voter and proxy status messages keep the organiser informed without copying blinded requests, and receipt acknowledgements return to the issuing proxy for reliable replay</li>
+          <li>Optional FIPS host launcher that builds upstream FIPS, advertises the node via Nostr `fips-overlay-v1`, and serves the complete Vite static build on the node's mesh address</li>
+          <li>Organiser-offline blind-request routing via cached audit proxy hints</li>
+          <li>Browser mailbox recovery now pages backwards until the active request, issuance, or acknowledgement is found; audit proxy operation remains the default path for larger multi-round or 100-voter sessions</li>
+          <li>Eligible deferred requests now retry during worker housekeeping, recipient publication failures are isolated, voter recovery checks seven days plus fallback relays, and organisers can define up to 100 named voter groups with immediate assignment feedback and preassigned private-link QR codes; active-proxy links are exposed only after their eligibility snapshot reaches a relay, published questionnaires require the matching browser-local blind-signing key, later syncs preserve the exact definition event reference, and receipt status requires usable acknowledged credentials</li>
+          <li>Audit-proxy-issued blind credentials now carry definition hashes/event ids plus requested ballot-index scopes needed to spend ballots against the public definition; request/issuance DMs never carry the final token commitments used in public responses; voters marked as proxy voters can receive a second credential index for each ballot scope so they can submit two unlinkable anonymous ballots, while other voters are rejected if they request that second credential; generated proxy accounts exist before automatic delegation begins, quick-start state is isolated by organiser and worker identity, the worker resets persisted elections if either identity changes, and historical organiser definitions replayed by relays are ignored unless delegated to that worker; the organiser repairs stale local blind-key metadata before publishing and reuses a matching locally stored blind-signing private key for already-published proxy configuration when available; the proxy waits for the organiser election config and public definition before issuing, rejects blind-signing material that does not match the published questionnaire definition, verifies public blind-token proofs against the definition key, rejects duplicate public nullifiers or token commitments, recovers from stale definition-hash pointers only when the fetched definition's blind-signing key id matches the configured private key, bundles ballot-index scoped requests and multi-credential issuances into one DM per voter/session where possible, accepts compressed or plain request bundles, compresses large issuance bundles when useful, scans public submissions for configured questionnaires with a positive expected participant count, stops a round once expected accepted completion is reached and no delegated blind request is still waiting, stays online for later sessions, uses per-questionnaire whitelist npubs plus private invite-code hashes from that config, keeps unlisted general-link requests retryable until organiser approval syncs the whitelist, voters copy proxy-routed requests to the organiser so private links show as claimed, and follow-up questionnaire creation stays with the organiser rather than Observer or proxy</li>
+          <li>Organiser-blind authorisation</li>
+          <li>Portable observer verification</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>What still needs discipline</h3>
+        <ul>
+          <li>Deployment-specific threat model and operating procedure</li>
+          <li>Remote coercion and voter-device compromise remain residual risks</li>
+          <li>Metadata minimisation across identities, relays, timing, and network paths</li>
+          <li>Strong blind-signature implementation</li>
+          <li>Zero-knowledge privacy variants need audited circuits and browser proof budgets, not just UI changes</li>
+          <li>Deterministic duplicate handling</li>
+          <li>Signed/reproducible client releases and dependency review</li>
+          <li>Trustee/key ceremony, backup, recovery, and dispute process</li>
+          <li>Encrypted local key storage</li>
+          <li>Relay health and retry strategy</li>
+        </ul>
+      </div>
+    </div>
+    <div class="quote">
+        <p>The current repo is already client-only and static-deployable. Small local gates are better but still not fully boring: `1 / 1 / 1` and `1 / 2 / 2` are good, while repeated larger public-relay committee runs are still not signed off. The live browser supervisory path now uses the OpenMLS bootstrap/join flow, blocks the first round until sub-organiser welcome acknowledgement is visible after the non-lead has completed an initial organiser-control sync, gives organiser-control and ticket/ack traffic a slightly wider primary relay subset than ordinary DMs, queues DM publishes per sender-recipient conversation, serialises one organiser's mailbox ticket publishes through a sender-scoped queue, keeps one deterministic mailbox anchor relay while rotating secondary relays by recipient, cools down relays that return rate-limit, timeout, policy, `initialized but not ready`, or browser resource failures, adds random 0-30s human-style delays before automatic follow/request/ticket/ack sends, preserves prior ticket attempt ids so later acknowledgements are not lost when retries replace the latest tracked response, keeps shard-request ids stable end to end, and surfaces organiser runtime-readiness phases plus protocol-layer failure classes (`startup`, `dm_pipeline`, `mixed`) with organiser/voter readiness snapshots in debug evidence. The current large-run blocker is still unstable enough to present as more than one failure shape.</p>
+    </div>
+    <div class="speaker-note">Important credibility slide. This is where you show you understand the difference between “possible” and “finished.”</div>
+    <div class="speaker-note">Questionnaire-first protocol reference: `docs/questionnaire-blind-token-protocol.md`.</div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow">Takeaway</div>
+    <div class="closing">
+      <h2>Why this works: the stack aligns the trust boundaries with the protocol boundaries</h2>
+      <div class="quote">
+        <p>Nostr handles <strong>shared signed public state</strong>. Blind signatures handle <strong>private unlinkable authorisation</strong>. Ephemeral keys handle <strong>public ballot separation</strong>. Observers handle <strong>independent recomputation</strong>.</p>
+      </div>
+      <div class="grid-3">
+        <div class="stat">
+          <span class="number">Public</span>
+          <h3>Round + ballot + tally</h3>
+          <p>Anyone can inspect and recompute.</p>
+        </div>
+        <div class="stat">
+          <span class="number">Blind</span>
+          <h3>Issuance</h3>
+          <p>Organiser authorises without learning the final token.</p>
+        </div>
+        <div class="stat">
+          <span class="number">Local</span>
+          <h3>Assembly</h3>
+          <p>The voter keeps the privacy-critical step in their own client.</p>
+        </div>
+      </div>
+      <p class="lead">That is why the problem is hard. And that is why this particular stack is one of the few realistic ways to make it work without collapsing back into “just trust the server.”</p>
+    </div>
+    <div class="speaker-note">End on the architectural thesis, not a feature recap.</div>
+  </section>
+
+  <div class="speaker-note" id="global-note"></div>
+
+  <div class="footer-bar">
+    <span id="counter">1 / 10</span>
+    <button type="button" id="prev">Prev</button>
+    <button type="button" id="next">Next</button>
+  </div>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll(".slide"));
+    const counter = document.getElementById("counter");
+    const progress = document.getElementById("progress");
+    const prev = document.getElementById("prev");
+    const next = document.getElementById("next");
+    let index = 0;
+    let touchStartX = 0;
+
+    function renderSlides() {
+      slides.forEach((slide, slideIndex) => {
+        slide.classList.toggle("active", slideIndex === index);
+        slide.classList.toggle("prev", slideIndex < index);
+      });
+      counter.textContent = `${index + 1} / ${slides.length}`;
+      progress.style.width = `${((index + 1) / slides.length) * 100}%`;
+      prev.disabled = index === 0;
+      next.disabled = index === slides.length - 1;
+      const active = slides[index];
+      const note = active.querySelector(".speaker-note");
+      const globalNote = document.getElementById("global-note");
+      globalNote.textContent = note ? note.textContent : "";
+      active.scrollTop = 0;
+    }
+
+    function changeSlide(delta) {
+      const nextIndex = Math.min(slides.length - 1, Math.max(0, index + delta));
+      if (nextIndex !== index) {
+        index = nextIndex;
+        renderSlides();
+      }
+    }
+
+    prev.addEventListener("click", () => changeSlide(-1));
+    next.addEventListener("click", () => changeSlide(1));
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowRight" || event.key === "PageDown" || event.key === " ") {
+        event.preventDefault();
+        changeSlide(1);
+      }
+      if (event.key === "ArrowLeft" || event.key === "PageUp") {
+        event.preventDefault();
+        changeSlide(-1);
+      }
+      if (event.key.toLowerCase() === "n") {
+        document.body.classList.toggle("show-notes");
+      }
+    });
+
+    document.addEventListener("touchstart", (event) => {
+      touchStartX = event.changedTouches[0].clientX;
+    }, { passive: true });
+
+    document.addEventListener("touchend", (event) => {
+      const deltaX = event.changedTouches[0].clientX - touchStartX;
+      if (Math.abs(deltaX) < 40) return;
+      if (deltaX < 0) changeSlide(1);
+      if (deltaX > 0) changeSlide(-1);
+    }, { passive: true });
+
+    renderSlides();
+  </script>
+</body>
+</html>

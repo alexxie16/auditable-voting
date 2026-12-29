@@ -1,0 +1,440 @@
+# Auditable Voting Migration Phases
+
+This document replaces the earlier prompt-style phase notes with a repository-facing status and roadmap.
+
+It describes:
+
+- what each migration phase was meant to achieve
+- what is implemented in the current tree
+- what remains open
+- the recommended next order of work
+
+The app remains:
+
+- browser-first
+- static-site compatible
+- Nostr-based
+- Rust/Wasm-backed for growing protocol truth
+- free of any backend dependency for correctness
+
+---
+
+## Current headline
+
+As of `v0.72`, the repository has:
+
+- a Rust/Wasm coordinator-control seam
+- a Rust/Wasm mixed public-and-ballot replay seam
+- shared Rust-derived public-state consumption in the voter, coordinator, and auditor views
+- versioned protocol snapshots with compatibility checks in the Rust/Wasm replay engine
+- Rust-exposed replay status and structured diagnostics for the shared public-state path
+- regular custom Nostr event kinds for coordinator control, live rounds, and ballots, avoiding replaceable-kind relay loss
+- a first-round OpenMLS readiness barrier that waits for non-lead initial coordinator-control sync before the lead opens the round
+- slightly wider primary relay subsets for coordinator-control and ticket/ack traffic than for ordinary DM reads
+- a live harness that now waits for the lead coordinator to be visibly ready before firing round 1
+- TypeScript still responsible for UI, relay transport, IndexedDB/browser persistence plumbing, and wasm bridging
+
+The architecture has moved materially towards the intended model, but the migration is not finished.
+
+The main remaining work is:
+
+- hardening snapshot/versioning/diagnostics
+- removing or fully demoting remaining legacy TS protocol helpers
+- improving replay/recovery correctness
+- eventually expanding towards stronger tally/proof capabilities
+
+---
+
+## Cross-phase E2E Gate
+
+Every substantive protocol or state-management change must finish with a live browser end-to-end run against a local preview.
+
+Minimum mandatory gate:
+
+- `2 coordinators / 2 voters / 2 rounds`
+- NIP-65 off unless the phase explicitly targets NIP-65 behaviour
+- current shipped UI, not mocked UI shortcuts
+
+Recommended command shape:
+
+```bash
+LIVE_SIMPLE_BASE_URL=http://127.0.0.1:4179/simple.html \
+LIVE_COORDINATORS=2 \
+LIVE_VOTERS=2 \
+LIVE_ROUNDS=2 \
+LIVE_STARTUP_WAIT_MS=20000 \
+LIVE_ROUND_WAIT_MS=15000 \
+LIVE_TICKET_WAIT_MS=15000 \
+LIVE_NIP65=off \
+npm --prefix web run test:live-relays
+```
+
+This gate is required:
+
+- after each completed phase
+- after any protocol-seam refactor
+- after replay/snapshot changes
+- after harness changes
+
+The phase should not be treated as complete unless:
+
+- the gate runs to completion
+- the result is recorded
+- any harness failure is distinguished from a protocol failure
+
+If the gate fails, the failure must be logged under the relevant phase as one of:
+
+- `harness failure`
+- `protocol failure`
+- `relay/runtime failure`
+
+---
+
+## Phase 1
+
+### Goal
+
+Move the coordinator control plane off ad hoc DM-heavy logic and into a Rust/Wasm engine behind a stable abstraction.
+
+### Intended scope
+
+- coordinator control messages in Rust
+- deterministic replay for coordinator events
+- TypeScript transport bridge only
+- one migrated coordinator workflow
+
+### Implemented
+
+- new Rust crate:
+  - `auditable-voting-core/`
+- Rust coordinator-control modules including:
+  - coordinator messages
+  - coordinator state
+  - ordering
+  - replay
+  - wasm bindings
+- stable coordinator abstraction in Rust
+- OpenMLS-shaped engine boundary kept inside Rust
+- TS adapter layer under:
+  - `web/src/core/`
+- compatibility service:
+  - `web/src/services/CoordinatorControlService.ts`
+- Nostr coordinator-control carrier modules:
+  - `web/src/nostr/publishCoordinatorControl.ts`
+  - `web/src/nostr/subscribeCoordinatorControl.ts`
+- migrated workflow:
+  - round-open proposal / commit flow
+
+### Status
+
+`Completed as a migration seam.`
+
+### E2E gate
+
+Required before sign-off:
+
+- live `2 / 2 / 2` run after coordinator-control seam insertion
+- prove the migrated coordinator workflow still opens rounds end to end
+
+Recorded status:
+
+- the coordinator seam was verified in focused tests and local live runs
+- a standing live `2 / 2 / 2` gate must still be rerun whenever the coordinator-control seam changes
+
+### Notes
+
+- the Rust coordinator core now contains a real OpenMLS-backed group engine and the shipped coordinator Wasm build includes the `openmls-engine` feature
+- the live browser coordinator flow now uses the OpenMLS supervisory bootstrap/join carrier path for the repaired small gates (`1 / 1 / 1`, `1 / 2 / 2`, and repeated `2 / 2 / 2`)
+- larger-scale live runtime is still not signed off
+
+---
+
+## Phase 2
+
+### Goal
+
+Move public state and ballot reducers into Rust so Rust becomes the reducer source of truth rather than TypeScript.
+
+### Intended scope
+
+- public event types in Rust
+- ballot event types in Rust
+- public round reducer in Rust
+- ballot acceptance reducer in Rust
+- mixed replay for public + ballot + coordinator streams
+- UI consumption of Rust-derived state
+
+### Implemented
+
+Rust modules added/expanded:
+
+- `auditable-voting-core/src/event.rs`
+- `auditable-voting-core/src/public_state.rs`
+- `auditable-voting-core/src/ballot_state.rs`
+- `auditable-voting-core/src/reducer.rs`
+- `auditable-voting-core/src/validation.rs`
+- `auditable-voting-core/src/wasm.rs`
+
+TS adapter/bridge modules added:
+
+- `web/src/core/publicEventBridge.ts`
+- `web/src/core/ballotEventBridge.ts`
+- `web/src/core/derivedStateAdapter.ts`
+
+Shared protocol-state service added:
+
+- `web/src/services/ProtocolStateService.ts`
+
+Tests added:
+
+- `web/src/core/derivedStateAdapter.test.ts`
+- `web/src/services/ProtocolStateService.test.ts`
+
+### Rust-derived behaviour now present
+
+- deterministic mixed replay
+- public round lifecycle derivation
+- ballot acceptance with a fixed `first valid wins` rule
+- accepted/rejected ballot derivation
+- round summaries
+- snapshot export/import for the protocol replay engine
+
+### UI migration status
+
+Now on the Rust-derived public-state path:
+
+- auditor public-state view
+- coordinator submitted-votes public-state view
+- voter public round selection / known-round public-state view
+
+Still not fully migrated:
+
+- some private issuance/ticket state in voter and coordinator flows remains TypeScript-owned by design
+- some legacy TS helper modules still exist in the tree, even when no longer authoritative for the migrated slice
+
+### Status
+
+`Substantially completed for the public-state migration slice.`
+
+### Remaining gap inside Phase 2
+
+- remove or archive obsolete TS reducer helpers once their remaining tests/references are resolved cleanly
+- expand parity/integration coverage beyond the current focused tests
+
+### E2E gate
+
+Required before sign-off:
+
+- live `2 / 2 / 2` run after migrating voter/coordinator/auditor public-state consumers onto the Rust-derived path
+- confirm the Rust-derived public replay seam does not break live round discovery or ticket issuance
+
+Current latest gate status:
+
+- harness threshold setup issue fixed
+- coordinator-control replay, public round discovery, and DM ticket delivery were hardened with primary-relay alignment plus history backfill
+- a relay-semantics bug was then fixed by moving coordinator control, live round, and ballot carriers off parameterised-replaceable kinds and onto regular custom kinds
+- a voter first-round reply-key race was also fixed so shard-response subscriptions are live before blinded requests are sent
+- current verified live gates:
+  - `1 / 2 / 2` passes
+- current live instability:
+  - `2 / 2 / 2` is still flaky across reruns
+  - the latest repaired harness no longer misses round 1 by default, but later-round ticket/ack degradation still prevents sign-off
+- current remaining concern:
+  - `5 / 10 / 3` is still not operationally signed off
+  - the latest trustworthy scale failure is no longer a harness collapse or blind round-1 visibility miss
+  - it now gets materially through round 1 and then shows a mixed send/ack bottleneck, with acknowledgement visibility currently the larger gap
+
+---
+
+## Phase 3
+
+### Goal
+
+Harden the architecture so Rust is clearly the sole source of protocol truth and replay/recovery becomes operationally robust.
+
+### Required outcomes
+
+- stable snapshot/versioning model
+- explicit diagnostics model
+- replay/recovery hardening
+- removal or demotion of remaining authoritative TS protocol logic
+- cleaner adapter/service boundaries
+
+### Current status
+
+`Partially started, not complete.`
+
+### What is already in place
+
+- Rust is already authoritative for:
+  - coordinator control
+  - public round replay
+  - ballot acceptance for the migrated slice
+- TS public-state consumers now go through:
+  - `DerivedStateAdapter`
+ - protocol snapshot compatibility is now checked inside the Rust replay engine rather than assumed by the TS restore path
+ - replay metadata and diagnostics are now available as explicit Rust-derived outputs
+  - `ProtocolStateService`
+- shared snapshot use is present for:
+  - coordinator control
+  - public/ballot replay service
+
+### What is still missing
+
+- formal snapshot format versioning in the Rust protocol core
+- explicit compatibility/invalidation behaviour for old snapshots
+- structured Rust diagnostics surfaced consistently to UI
+- snapshot + suffix replay parity tests at broader coverage
+- stronger reload/reconnect recovery tests
+- removal of remaining confusing legacy TS protocol helpers from the active codebase
+
+### Concrete next tasks
+
+1. Add Rust snapshot metadata and version enums:
+   - snapshot format version
+   - replay schema version
+   - compatibility status
+2. Add Rust diagnostics output:
+   - duplicate detection
+   - invalid transition attempts
+   - contradictory publications
+   - rejection counts by reason
+   - replay warnings
+3. Extend wasm API with:
+   - `get_snapshot_metadata()`
+   - `get_diagnostics()`
+   - `get_replay_status()`
+4. Add integration tests for:
+   - snapshot + suffix replay parity
+   - reload from cached snapshot
+   - duplicate/out-of-order recovery
+   - stale snapshot invalidation
+5. Remove or clearly demote legacy TS helpers that still imply protocol truth
+
+### Recommended exit criteria for Phase 3
+
+Phase 3 should be considered complete only when:
+
+- Rust is the sole source of truth for migrated protocol logic
+- snapshot compatibility rules are explicit and tested
+- diagnostics are typed and UI-consumable
+- reload + replay parity is demonstrated
+- remaining legacy TS reducer logic is removed or clearly non-authoritative
+
+### E2E gate
+
+Required before sign-off:
+
+- live `2 / 2 / 2` run after snapshot/versioning/diagnostics changes
+- at least one reload/recovery-oriented live run after snapshot changes
+
+The aim is to prove that:
+
+- snapshot changes did not break live round progression
+- replay recovery still converges after browser-local state changes
+
+---
+
+## Phase 4
+
+### Goal
+
+Expand protocol capability carefully without breaking the browser-first, replayable, Rust-owned architecture.
+
+### Intended scope
+
+- threshold-capable tally abstraction
+- richer public proof bundles
+- stronger coordinator workflows around tally/finalisation
+- production-readiness and performance work
+
+### Current status
+
+`Not started as a shipped implementation phase.`
+
+### Why it is deferred
+
+The repository still needs Phase 3 hardening before it should absorb:
+
+- threshold tally complexity
+- richer proof objects
+- more advanced coordinator workflows
+
+Doing Phase 4 work before Phase 3 is complete would risk:
+
+- duplicated logic
+- unstable interfaces
+- replay complexity without sufficient diagnostics
+
+### Suggested Phase 4 starting point
+
+1. Define Rust-only abstractions first:
+   - `ThresholdTallyEngine`
+   - proof/result bundle types
+2. Implement one narrow end-to-end tally/proof vertical slice
+3. Keep TS limited to display and transport wiring
+4. Measure replay and wasm-size impact before widening scope
+
+### E2E gate
+
+Required before sign-off:
+
+- live `2 / 2 / 2` run for the threshold/proof vertical slice
+- an additional larger stress run after the narrow slice is stable
+
+Minimum expectation:
+
+- end-to-end tally/proof workflow works live before broader Phase 4 claims are made
+
+---
+
+## Legacy TypeScript Logic Status
+
+The repository used to hold more protocol truth in TypeScript.
+
+After the current migration work:
+
+- voter/coordinator/auditor public-state derivation is no longer primarily decided in React components
+- coordinator submitted-vote truth no longer comes from `simpleVoteValidation.ts`
+- voter public round selection no longer primarily comes from `reconcileSimpleKnownRounds(...)`
+
+Remaining caution:
+
+- legacy helper files still exist in the tree and may still be referenced by older tests or compatibility code
+- these should be removed or explicitly marked non-authoritative during Phase 3 cleanup
+
+---
+
+## Suggested Next Execution Order
+
+This is the recommended order from here:
+
+1. Complete Phase 3 snapshot/versioning work in `auditable-voting-core`
+2. Add structured diagnostics and replay status exports from Rust
+3. Add reload/recovery parity tests across snapshot + suffix replay
+4. Re-pass the live `2 / 2 / 2` gate for the current Rust-derived public-state path
+5. Remove/demote remaining legacy TS protocol helpers
+6. Stabilise broader UI/integration tests
+7. Only then begin Phase 4 threshold/proof expansion
+
+---
+
+## Practical Definition Of Done For The Migration
+
+The migration should be considered operationally complete only when:
+
+- Rust/Wasm is the sole source of truth for protocol logic
+- TypeScript is limited to UI, transport, persistence plumbing, and wasm bridging
+- coordinator, voter, and auditor public-state views consume Rust-derived state
+- snapshots are versioned, tested, and reload-safe
+- diagnostics explain replay/state problems without reintroducing logic into TS
+- the app still builds and runs as a static client-only web app
+
+---
+
+## Summary
+
+Phase 1 is in place.
+Phase 2 is materially in place for the migrated public-state slice.
+Phase 3 is the correct next major milestone.
+Phase 4 should wait until Phase 3 hardening is complete.

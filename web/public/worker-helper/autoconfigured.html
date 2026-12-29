@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Autoconfigured Delegate Organiser Launcher</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+        background: #07111f;
+        color: #dbeafe;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(circle at top left, rgba(59, 130, 246, 0.16), transparent 34%),
+          radial-gradient(circle at bottom right, rgba(16, 185, 129, 0.12), transparent 32%),
+          #07111f;
+      }
+
+      main {
+        width: min(720px, calc(100vw - 32px));
+        display: grid;
+        gap: 16px;
+        padding: 24px;
+        border: 1px solid #29405f;
+        border-radius: 16px;
+        background: rgba(7, 17, 31, 0.94);
+        box-shadow: 0 24px 60px rgba(2, 6, 23, 0.45);
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 1.45rem;
+      }
+
+      p {
+        margin: 0;
+        line-height: 1.55;
+        color: #bfd3f2;
+      }
+
+      code,
+      pre {
+        font-family: "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+
+      pre {
+        margin: 0;
+        padding: 14px;
+        border-radius: 12px;
+        border: 1px solid #304767;
+        background: #020617;
+        color: #4ade80;
+        overflow: auto;
+        font-size: 0.86rem;
+        line-height: 1.45;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px 14px;
+        border: 1px solid #475569;
+        background: #0f172a;
+        color: #dbeafe;
+        text-decoration: none;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .button:hover {
+        background: #1e293b;
+      }
+
+      .button:disabled {
+        cursor: wait;
+        opacity: 0.62;
+        transform: translateY(1px);
+      }
+
+      .note {
+        color: #93c5fd;
+      }
+    </style>
+  </head>
+  <body>
+      <main>
+        <h1>Autoconfigured audit proxy launcher</h1>
+        <p id="status">Preparing launcher download...</p>
+        <p class="note">This shareable link never includes <code>WORKER_NSEC</code>. Set your own audit proxy secret before running it.</p>
+        <p class="note">If the downloaded audit proxy binary is below version <span id="required-version"></span>, the launcher aborts and instructs you to download the latest release.</p>
+        <div class="actions">
+          <button id="download-button" class="button" type="button">Download launcher</button>
+        </div>
+      <pre id="preview"></pre>
+    </main>
+    <script>
+      const RELEASE_BASE_URL = "https://github.com/tidley/auditable-voting/releases/latest/download";
+      const TARGETS = {
+        linuxX64: {
+          assetFilename: "auditable-voting-worker-linux-x64.tar.gz",
+          assetUrl: `${RELEASE_BASE_URL}/auditable-voting-worker-linux-x64.tar.gz`,
+          binaryFilename: "auditable-voting-worker-linux-x64",
+          legacyBinaryFilename: "auditable-voting-worker",
+          launcherFilename: "start-auditable-voting-worker-linux-x64.sh",
+          shell: "bash",
+        },
+        linuxArm64: {
+          assetFilename: "auditable-voting-worker-linux-arm64.tar.gz",
+          assetUrl: `${RELEASE_BASE_URL}/auditable-voting-worker-linux-arm64.tar.gz`,
+          binaryFilename: "auditable-voting-worker-linux-arm64",
+          legacyBinaryFilename: "auditable-voting-worker",
+          launcherFilename: "start-auditable-voting-worker-linux-arm64.sh",
+          shell: "bash",
+        },
+        linuxArmv7: {
+          assetFilename: "auditable-voting-worker-linux-armv7.tar.gz",
+          assetUrl: `${RELEASE_BASE_URL}/auditable-voting-worker-linux-armv7.tar.gz`,
+          binaryFilename: "auditable-voting-worker-linux-armv7",
+          legacyBinaryFilename: "auditable-voting-worker",
+          launcherFilename: "start-auditable-voting-worker-linux-armv7.sh",
+          shell: "bash",
+        },
+        windowsX64: {
+          assetFilename: "auditable-voting-worker-windows-x64.zip",
+          assetUrl: `${RELEASE_BASE_URL}/auditable-voting-worker-windows-x64.zip`,
+          binaryFilename: "auditable-voting-worker-windows-x64.exe",
+          legacyBinaryFilename: "auditable-voting-worker.exe",
+          launcherFilename: "start-auditable-voting-worker-windows-x64.ps1",
+          shell: "powershell",
+        },
+        macosArm64: {
+          assetFilename: "auditable-voting-worker-macos-arm64.tar.gz",
+          assetUrl: `${RELEASE_BASE_URL}/auditable-voting-worker-macos-arm64.tar.gz`,
+          binaryFilename: "auditable-voting-worker-macos-arm64",
+          legacyBinaryFilename: "auditable-voting-worker",
+          launcherFilename: "start-auditable-voting-worker-macos-arm64.sh",
+          shell: "bash",
+        },
+      };
+
+      function escapeForDoubleQuotedBash(value) {
+        return value
+          .replace(/\\/g, "\\\\")
+          .replace(/"/g, '\\"')
+          .replace(/\$/g, "\\$")
+          .replace(/`/g, "\\`");
+      }
+
+      function escapeForPowerShellSingleQuotedString(value) {
+        return value.replace(/'/g, "''");
+      }
+
+      function sanitizeWorkerRelays(value) {
+        const replacements = new Map([
+          [`wss://strfry.${"bitsbytom.com"}`, "wss://relay.nostr.net"],
+          [`wss://nip17.${"tomdwyer.uk"}`, "wss://nos.lol"],
+          [`wss://offchain.${"pub"}`, "wss://relay.nostr.net"],
+          ["wss://relay.nostr.band", "wss://relay.nostr.info"],
+          ["wss://nostr.mom", "wss://relay.nostr.net"],
+          ["wss://nostr.wine", "wss://nos.lol"],
+          ["wss://eden.nostr.land", "wss://relay.nostr.net"],
+          ["wss://purplepag.es", "wss://relay.nostr.info"],
+          ["wss://relay.layer.systems", "wss://relay.nostr.net"],
+          ["wss://nostr.bond", "wss://nos.lol"],
+          ["wss://auth.nostr1.com", "wss://relay.nostr.info"],
+          ["wss://inbox.nostr.wine", "wss://relay.nostr.info"],
+          ["wss://nostr-pub.wellorder.net", "wss://relay.nostr.net"],
+        ]);
+        return Array.from(new Set(
+          value
+            .split(/[\n,\s]+/)
+            .map((entry) => entry.trim())
+            .filter(Boolean)
+            .map((entry) => replacements.get(entry) || entry),
+        )).join(",");
+      }
+
+      const DEFAULT_WORKER_CONTROL_RELAYS = [
+        "wss://vm-1734.lnvps.cloud/",
+        "wss://relay.nostr.net",
+        "wss://nos.lol",
+        "wss://relay.nostr.info",
+        "wss://relay.damus.io",
+        "wss://relay.primal.net",
+      ];
+      const DEFAULT_WORKER_DM_RELAYS = [
+        "wss://vm-1734.lnvps.cloud/",
+        "wss://relay.nostr.net",
+        "wss://nos.lol",
+      ];
+      const WORKER_DM_REJECTING_RELAYS = new Set([
+        "wss://relay.nostr.info",
+        "wss://nip17.com",
+        "wss://relay.0xchat.com",
+      ]);
+      const WORKER_DM_DISCOURAGED_RELAYS = new Set([
+        "wss://relay.damus.io",
+        "wss://relay.primal.net",
+      ]);
+
+      function sanitizeWorkerControlRelays(workerRelays) {
+        const relays = sanitizeWorkerRelays(workerRelays)
+          .split(",")
+          .map((entry) => entry.trim())
+          .filter(Boolean);
+        return (relays.length > 0 ? relays : DEFAULT_WORKER_CONTROL_RELAYS).join(",");
+      }
+
+      function deriveWorkerDmRelays(workerRelays) {
+        const relays = sanitizeWorkerControlRelays(workerRelays)
+          .split(",")
+          .map((entry) => entry.trim())
+          .filter(Boolean)
+          .filter((relay) => !WORKER_DM_REJECTING_RELAYS.has(relay))
+          .filter((relay) => !WORKER_DM_DISCOURAGED_RELAYS.has(relay));
+        return Array.from(new Set([...relays, ...DEFAULT_WORKER_DM_RELAYS]));
+      }
+
+      function sanitizeWorkerDmRelays(workerDmRelays, workerRelays) {
+        const relays = sanitizeWorkerRelays(workerDmRelays || deriveWorkerDmRelays(workerRelays).join(","))
+          .split(",")
+          .map((entry) => entry.trim())
+          .filter(Boolean)
+          .filter((relay) => !WORKER_DM_REJECTING_RELAYS.has(relay))
+          .filter((relay) => !WORKER_DM_DISCOURAGED_RELAYS.has(relay));
+        return (relays.length > 0 ? relays : DEFAULT_WORKER_DM_RELAYS).join(",");
+      }
+
+      const DEFAULT_WORKER_RUST_LOG = "info,auditable_voting_worker=debug,nostr_relay_pool=info,nostr_sdk=info,nostr=info,tungstenite=info,tokio_tungstenite=info";
+      const DEFAULT_WORKER_POLL_SECONDS = "5";
+      const WORKER_MINIMUM_VERSION = "0.1.52";
+      const WORKER_RELEASE_DOWNLOAD_URL = `${RELEASE_BASE_URL}/auditable-voting-worker-linux-x64.tar.gz`;
+
+      const requiredVersionNode = document.getElementById("required-version");
+      if (requiredVersionNode) {
+        requiredVersionNode.textContent = WORKER_MINIMUM_VERSION;
+      }
+
+      function buildLauncherContents({
+        target,
+        coordinatorNpub,
+        workerNpub,
+        workerRelays,
+        workerDmRelays,
+        workerLog,
+        workerPollSeconds,
+      }) {
+        const nsecPlaceholder = "nsec1...";
+        const workerStateKey = workerNpub || "unconfigured-worker";
+        const sanitizedWorkerRelays = sanitizeWorkerControlRelays(workerRelays);
+        const sanitizedWorkerDmRelays = sanitizeWorkerDmRelays(workerDmRelays, workerRelays);
+        if (target.shell === "powershell") {
+          const expectedNpub = workerNpub ? `Write-Host 'Expected audit proxy npub: ${escapeForPowerShellSingleQuotedString(workerNpub)}'\n` : "";
+          const legacyBinaryFilename = (target.legacyBinaryFilename || "").trim();
+          return [
+            "$ErrorActionPreference = 'Stop'",
+            "",
+            "# Generated from the organiser Build page shareable Autoconfigured link.",
+            "# WORKER_NSEC is intentionally not embedded in shareable links.",
+            expectedNpub.trimEnd(),
+            "$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path",
+            `$AssetUrl = '${escapeForPowerShellSingleQuotedString(target.assetUrl)}'`,
+            `$ArchivePath = Join-Path $ScriptDir '${escapeForPowerShellSingleQuotedString(target.assetFilename)}'`,
+            `$BinaryPath = Join-Path $ScriptDir '${escapeForPowerShellSingleQuotedString(target.binaryFilename)}'`,
+            legacyBinaryFilename
+              ? `$LegacyBinaryPath = Join-Path $ScriptDir '${escapeForPowerShellSingleQuotedString(legacyBinaryFilename)}'`
+              : "$LegacyBinaryPath = $null",
+            "",
+            "Write-Host \"Refreshing audit proxy binary...\"",
+            "Invoke-WebRequest -Uri $AssetUrl -OutFile $ArchivePath",
+            "Expand-Archive -Path $ArchivePath -DestinationPath $ScriptDir -Force",
+            "",
+            `if (-not $env:RUST_LOG) { $env:RUST_LOG = '${escapeForPowerShellSingleQuotedString(workerLog)}' }`,
+            `if (-not $env:WORKER_NSEC) { $env:WORKER_NSEC = '${nsecPlaceholder}' }`,
+            `if (-not $env:COORDINATOR_NPUB) { $env:COORDINATOR_NPUB = '${escapeForPowerShellSingleQuotedString(coordinatorNpub)}' }`,
+            `if (-not $env:WORKER_RELAYS) { $env:WORKER_RELAYS = '${escapeForPowerShellSingleQuotedString(sanitizedWorkerRelays)}' }`,
+            `if (-not $env:WORKER_DM_RELAYS) { $env:WORKER_DM_RELAYS = '${escapeForPowerShellSingleQuotedString(sanitizedWorkerDmRelays)}' }`,
+            `if (-not $env:WORKER_POLL_SECONDS) { $env:WORKER_POLL_SECONDS = '${escapeForPowerShellSingleQuotedString(workerPollSeconds)}' }`,
+            `if ($env:AUDITABLE_VOTING_WORKER_STATE_DIR) { $env:WORKER_STATE_DIR = $env:AUDITABLE_VOTING_WORKER_STATE_DIR } else { $env:WORKER_STATE_DIR = (Join-Path $ScriptDir '.worker-state\\${escapeForPowerShellSingleQuotedString(coordinatorNpub)}\\${escapeForPowerShellSingleQuotedString(workerStateKey)}') }`,
+            "New-Item -ItemType Directory -Force -Path $env:WORKER_STATE_DIR | Out-Null",
+            "",
+            "if (Test-Path $BinaryPath) {",
+            "  $ExecutablePath = $BinaryPath",
+            "} elseif ($LegacyBinaryPath -and (Test-Path $LegacyBinaryPath)) {",
+            "  $ExecutablePath = $LegacyBinaryPath",
+            "} else {",
+            "  throw 'Audit proxy executable not found after extraction.'",
+            "}",
+            "",
+            `$RequiredVersion = [version]'${WORKER_MINIMUM_VERSION}'`,
+            "$VersionOutput = try { & $ExecutablePath --version } catch { $null }",
+            "$ParsedVersion = ($VersionOutput -split '\\\\s+')[1]",
+            "if (-not $ParsedVersion) { throw 'Unable to determine audit proxy version.' }",
+            "if ([version]$ParsedVersion -lt $RequiredVersion) {",
+            `  throw \"Audit proxy version $ParsedVersion is below minimum $RequiredVersion. Download the latest release from ${WORKER_RELEASE_DOWNLOAD_URL} before continuing.\"`,
+            "}",
+            "",
+            'Write-Host "Audit proxy version: $ParsedVersion"',
+            "Write-Host \"Starting audit proxy...\"",
+            "& $ExecutablePath",
+            "",
+          ].filter(Boolean).join("\n");
+        }
+
+        const expectedNpub = workerNpub ? `# Expected audit proxy npub: ${escapeForDoubleQuotedBash(workerNpub)}\n` : "";
+        const legacyBinaryFilename = (target.legacyBinaryFilename || "").trim();
+        return [
+          "#!/usr/bin/env bash",
+          "set -euo pipefail",
+          "",
+          "# Generated from the organiser Build page shareable Autoconfigured link.",
+          "# WORKER_NSEC is intentionally not embedded in shareable links.",
+          expectedNpub.trimEnd(),
+          'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+          `ASSET_URL="${escapeForDoubleQuotedBash(target.assetUrl)}"`,
+          `ASSET_NAME="${escapeForDoubleQuotedBash(target.assetFilename)}"`,
+          `BINARY_NAME="${escapeForDoubleQuotedBash(target.binaryFilename)}"`,
+          `LEGACY_BINARY_NAME="${escapeForDoubleQuotedBash(legacyBinaryFilename)}"`,
+          "",
+          "download_asset() {",
+          "  if command -v curl >/dev/null 2>&1; then",
+          '    curl -L --fail "$ASSET_URL" -o "$SCRIPT_DIR/$ASSET_NAME"',
+          "    return",
+          "  fi",
+          "  if command -v wget >/dev/null 2>&1; then",
+          '    wget -O "$SCRIPT_DIR/$ASSET_NAME" "$ASSET_URL"',
+          "    return",
+          "  fi",
+          '  echo "Need curl or wget to download $ASSET_NAME" >&2',
+          "  exit 1",
+          "}",
+          "",
+          'echo "Refreshing audit proxy binary..."',
+          "  download_asset",
+          '  tar -xzf "$SCRIPT_DIR/$ASSET_NAME" -C "$SCRIPT_DIR"',
+          '  chmod +x "$SCRIPT_DIR/$BINARY_NAME" || true',
+          '  if [ -n "$LEGACY_BINARY_NAME" ]; then',
+          '    chmod +x "$SCRIPT_DIR/$LEGACY_BINARY_NAME" || true',
+          "  fi",
+          "",
+          `export RUST_LOG="\${RUST_LOG:-${escapeForDoubleQuotedBash(workerLog)}}"`,
+          `export WORKER_NSEC="\${WORKER_NSEC:-${nsecPlaceholder}}"`,
+          `export COORDINATOR_NPUB="\${COORDINATOR_NPUB:-${escapeForDoubleQuotedBash(coordinatorNpub)}}"`,
+          `export WORKER_RELAYS="\${WORKER_RELAYS:-${escapeForDoubleQuotedBash(sanitizedWorkerRelays)}}"`,
+          `export WORKER_DM_RELAYS="\${WORKER_DM_RELAYS:-${escapeForDoubleQuotedBash(sanitizedWorkerDmRelays)}}"`,
+          `export WORKER_POLL_SECONDS="\${WORKER_POLL_SECONDS:-${escapeForDoubleQuotedBash(workerPollSeconds)}}"`,
+          `export WORKER_STATE_DIR="\${AUDITABLE_VOTING_WORKER_STATE_DIR:-$SCRIPT_DIR/.worker-state/${escapeForDoubleQuotedBash(coordinatorNpub)}/${escapeForDoubleQuotedBash(workerStateKey)}}"`,
+          'mkdir -p "$WORKER_STATE_DIR"',
+          "",
+          'if [ -x "$SCRIPT_DIR/$BINARY_NAME" ]; then',
+          '  EXECUTABLE_PATH="$SCRIPT_DIR/$BINARY_NAME"',
+          'elif [ -n "$LEGACY_BINARY_NAME" ] && [ -x "$SCRIPT_DIR/$LEGACY_BINARY_NAME" ]; then',
+          '  EXECUTABLE_PATH="$SCRIPT_DIR/$LEGACY_BINARY_NAME"',
+          "else",
+          '  echo "Audit proxy executable not found after extraction." >&2',
+          "  exit 1",
+          "fi",
+          "",
+          `WORKER_MINIMUM_VERSION="${WORKER_MINIMUM_VERSION}"`,
+          'WORKER_VERSION="$("$EXECUTABLE_PATH" --version | awk \'{print $2}\')"',
+          "if [ -z \"$WORKER_VERSION\" ]; then",
+          '  echo "Unable to determine audit proxy version." >&2',
+          "  exit 1",
+          "fi",
+          "if ! echo \"$WORKER_VERSION\" | grep -Eq \"^[0-9]+\\.[0-9]+\\.[0-9]+$\"; then",
+          '  echo "Unexpected audit proxy version format: $WORKER_VERSION" >&2',
+          "  exit 1",
+          "fi",
+          'WORKER_VERSION_VALUE="$(echo "$WORKER_VERSION" | awk -F. \'{printf "%d%03d%03d", $1, $2, $3}\')"',
+          'WORKER_MINIMUM_VERSION_VALUE="$(echo "$WORKER_MINIMUM_VERSION" | awk -F. \'{printf "%d%03d%03d", $1, $2, $3}\')"',
+          "if [ \"$WORKER_VERSION_VALUE\" -lt \"$WORKER_MINIMUM_VERSION_VALUE\" ]; then",
+          `  echo "Audit proxy version $WORKER_VERSION is below minimum $WORKER_MINIMUM_VERSION. Download the latest release from ${WORKER_RELEASE_DOWNLOAD_URL} before continuing." >&2`,
+          "  exit 1",
+          "fi",
+          'echo "Audit proxy version: $WORKER_VERSION"',
+          'echo "Starting audit proxy..."',
+          'exec "$EXECUTABLE_PATH"',
+          "",
+        ].filter(Boolean).join("\n");
+      }
+
+      function downloadTextFile(filename, contents) {
+        const blob = new Blob([contents], { type: "text/plain;charset=utf-8" });
+        const url = window.URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.URL.revokeObjectURL(url);
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const targetKey = params.get("target") || "linuxX64";
+      const target = TARGETS[targetKey];
+      const coordinatorNpub = (params.get("coordinator_npub") || "npub1...").trim();
+      const workerNpub = (params.get("worker_npub") || "").trim();
+      const workerRelays = (params.get("worker_relays") || "").trim();
+      const workerDmRelays = (params.get("worker_dm_relays") || "").trim();
+      const workerLog = (params.get("rust_log") || DEFAULT_WORKER_RUST_LOG).trim();
+      const workerPollSeconds = (params.get("worker_poll_seconds") || DEFAULT_WORKER_POLL_SECONDS).trim() || DEFAULT_WORKER_POLL_SECONDS;
+      const statusNode = document.getElementById("status");
+      const previewNode = document.getElementById("preview");
+      const downloadButton = document.getElementById("download-button");
+
+      if (!target) {
+        statusNode.textContent = "Unsupported audit proxy target in this link.";
+      } else {
+        const contents = buildLauncherContents({
+          target,
+          coordinatorNpub,
+          workerNpub,
+          workerRelays,
+          workerDmRelays,
+          workerLog,
+          workerPollSeconds,
+        });
+        previewNode.textContent = contents;
+        downloadButton.addEventListener("click", () => {
+          downloadButton.disabled = true;
+          window.setTimeout(() => {
+            downloadButton.disabled = false;
+          }, 1000);
+          downloadTextFile(target.launcherFilename, contents);
+        });
+        statusNode.textContent = `Prepared ${target.launcherFilename}.`;
+        downloadTextFile(target.launcherFilename, contents);
+      }
+    </script>
+  </body>
+</html>

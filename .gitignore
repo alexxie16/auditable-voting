@@ -8,7 +8,41 @@ dist/
 .DS_Store
 Thumbs.db
 
+# Local editor / tooling files
+.vscode/
+.codex
+.planning
+
+# Environment
+.env
+deploy.env
+.secrets/
+
+# Local email sender state and temporary browser tooling
+.email-sender-state/
+web/.playwright-browsers/
+
+# Python
+__pycache__/
+*.pyc
+
 # Logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+test-screenshots/
+test-results/
+debug/
+.fingerprint/
+
+# Test coverage
+coverage/
+web/coverage/
+
+# Rust / Wasm build artefacts
+auditable-voting-core/target/
+web/rust-core/target/
+web/rust-core/Cargo.lock
+web/src/wasm/auditable_voting_core/pkg/
+web/src/wasm/auditable_voting_coordinator_core/pkg/
+worker/target/

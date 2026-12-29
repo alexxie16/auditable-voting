@@ -1,0 +1,1 @@
+export const SIMPLE_APP_VERSION = __APP_VERSION__;

@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>How auditable voting works</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #070d10;
+        --panel: #101820;
+        --panel-2: #0c1319;
+        --border: #2a3a46;
+        --border-strong: #3a4c59;
+        --text: #f3f7fa;
+        --muted: #b8c4cc;
+        --accent: #2dd4bf;
+        --accent-soft: rgba(45, 212, 191, 0.1);
+        --cta: #07827f;
+        --cta-hover: #067674;
+        --danger: #ef4444;
+        --warning: #f59e0b;
+      }
+
+      * { box-sizing: border-box; }
+
+      html { scroll-behavior: smooth; }
+
+      ::selection {
+        background: rgba(45, 212, 191, 0.28);
+        color: var(--text);
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+        line-height: 1.6;
+      }
+
+      a { color: var(--accent); }
+
+      .shell {
+        width: min(1120px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 24px 0 56px;
+      }
+
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding-bottom: 18px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .topbar-title {
+        margin: 0;
+        color: var(--text);
+        font-size: 0.95rem;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+      }
+
+      .topbar-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+      }
+
+      .topbar-link,
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 38px;
+        padding: 8px 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--panel-2);
+        color: var(--text);
+        text-decoration: none;
+        font-weight: 800;
+        line-height: 1.1;
+      }
+
+      .topbar-link:hover,
+      .button:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .button-primary {
+        border-color: var(--cta);
+        background: var(--cta);
+        color: #ffffff;
+      }
+
+      .button-primary:hover {
+        border-color: var(--cta-hover);
+        background: var(--cta-hover);
+        color: #ffffff;
+      }
+
+      .hero {
+        display: grid;
+        gap: 24px;
+        padding: 0 0 32px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .page-layout {
+        display: grid;
+        grid-template-columns: 230px minmax(0, 1fr);
+        gap: 22px;
+        padding-top: 32px;
+      }
+
+      .page-content {
+        min-width: 0;
+      }
+
+      .toc {
+        position: sticky;
+        top: 16px;
+        align-self: start;
+        max-height: calc(100vh - 48px);
+        overflow: auto;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        padding: 12px;
+      }
+
+      .toc h2 {
+        margin: 0 0 10px;
+        font-size: 0.98rem;
+      }
+
+      .toc ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .toc a {
+        display: block;
+        border-radius: 6px;
+        padding: 5px 8px;
+        color: var(--muted);
+        text-decoration: none;
+        text-decoration-thickness: 2px;
+        text-underline-offset: 6px;
+        font-size: 0.88rem;
+      }
+
+      .toc a:hover {
+        background: var(--accent-soft);
+        color: var(--text);
+      }
+
+      .toc a.is-active {
+        background: var(--accent-soft);
+        color: var(--text);
+        text-decoration-line: underline;
+        text-decoration-color: var(--accent);
+      }
+
+      .hero-kicker,
+      .section-kicker {
+        margin: 0 0 8px;
+        color: var(--accent);
+        font-size: 0.76rem;
+        font-weight: 900;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+
+      h1,
+      h2,
+      h3,
+      p { margin-top: 0; }
+
+      h1 {
+        max-width: 13ch;
+        margin-bottom: 12px;
+        font-size: clamp(2.45rem, 8vw, 5.4rem);
+        line-height: 0.98;
+        letter-spacing: 0;
+      }
+
+      .hero-subtitle {
+        max-width: 760px;
+        margin-bottom: 0;
+        color: var(--muted);
+        font-size: clamp(1.05rem, 2vw, 1.35rem);
+      }
+
+      .hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .short-version {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 22px;
+        align-items: start;
+      }
+
+      .panel {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel);
+        padding: 22px;
+      }
+
+      .panel-accent {
+        border-top: 4px solid var(--accent);
+      }
+
+      .flow-list {
+        display: grid;
+        gap: 10px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: flow;
+      }
+
+      .flow-list.panel {
+        padding: 18px 22px 18px 32px;
+      }
+
+      .flow-list li {
+        display: grid;
+        grid-template-columns: 26px minmax(0, 1fr);
+        gap: 10px;
+        align-items: start;
+        color: var(--muted);
+        counter-increment: flow;
+      }
+
+      .flow-list li::before {
+        content: counter(flow) ".";
+        display: block;
+        color: var(--accent);
+        font-size: 0.95rem;
+        font-weight: 900;
+        line-height: 1.6;
+      }
+
+      .section {
+        padding: 34px 0;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .section h2 {
+        margin-bottom: 10px;
+        font-size: clamp(1.7rem, 4vw, 2.5rem);
+        line-height: 1.1;
+      }
+
+      .section-intro {
+        max-width: 800px;
+        color: var(--muted);
+        font-size: 1.06rem;
+      }
+
+      .grid-3,
+      .grid-2 {
+        display: grid;
+        gap: 14px;
+      }
+
+      .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+      .role-card,
+      .info-card {
+        min-width: 0;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        padding: 18px;
+      }
+
+      .role-card h3,
+      .info-card h3 {
+        margin-bottom: 8px;
+        font-size: 1.08rem;
+      }
+
+      .role-card p,
+      .info-card p,
+      .info-card li {
+        color: var(--muted);
+      }
+
+      .role-card ul,
+      .info-card ul,
+      .limitation-list {
+        margin: 0;
+        padding-left: 1.1rem;
+      }
+
+      .mental-model {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--border);
+      }
+
+      .mental-column {
+        padding: 18px;
+        background: var(--panel);
+      }
+
+      .mental-column h3 {
+        color: var(--accent);
+        margin-bottom: 12px;
+      }
+
+      .mental-column p {
+        margin: 0 0 8px;
+        color: var(--muted);
+      }
+
+      .trust-box {
+        display: grid;
+        gap: 10px;
+        border-left: 4px solid var(--accent);
+        background: var(--accent-soft);
+      }
+
+      .trust-box p {
+        margin: 0;
+        color: var(--text);
+      }
+
+      .limitation-list li::marker { color: var(--warning); }
+
+      .technical-strip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 18px;
+        flex-wrap: wrap;
+      }
+
+      .technical-strip p {
+        max-width: 720px;
+        margin: 0;
+        color: var(--muted);
+      }
+
+      code {
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        background: var(--bg);
+        padding: 1px 5px;
+        color: var(--text);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.92em;
+      }
+
+      @media (max-width: 860px) {
+        .topbar,
+        .technical-strip {
+          align-items: stretch;
+          flex-direction: column;
+        }
+
+        .page-layout {
+          grid-template-columns: 1fr;
+        }
+
+        .toc {
+          position: static;
+          max-height: none;
+        }
+
+        .topbar-links,
+        .hero-actions {
+          justify-content: flex-start;
+        }
+
+        .short-version,
+        .grid-2,
+        .grid-3,
+        .mental-model {
+          grid-template-columns: 1fr;
+        }
+
+        h1 { max-width: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <p class="topbar-title">Auditable Voting</p>
+        <nav class="topbar-links" aria-label="Quick links">
+          <a class="topbar-link" href="./">Home</a>
+          <a class="topbar-link" href="./dashboard.html?role=auditor">Observer</a>
+          <a class="topbar-link" href="./simple-coordinator.html?role=coordinator">Organiser</a>
+          <a class="topbar-link" href="./simple.html?role=voter">Voter</a>
+          <a class="topbar-link" href="./technical-details.html">Technical details</a>
+        </nav>
+      </header>
+
+      <div class="page-layout">
+        <nav class="toc" aria-label="On this page">
+          <h2>On this page</h2>
+          <ul id="toc-list"></ul>
+        </nav>
+
+        <div class="page-content" id="page-content">
+          <section class="hero" aria-labelledby="page-title">
+            <div>
+              <p class="hero-kicker">How it works</p>
+              <h1 id="page-title">How auditable voting works</h1>
+              <p class="hero-subtitle">Anonymous voting with public verification, using blind credentials and Nostr relays.</p>
+            </div>
+            <div class="short-version">
+              <div class="panel panel-accent">
+                <h2 id="short-version">The short version</h2>
+                <p>This system lets an organiser confirm who is allowed to vote without learning how each person voted. Invited voters can receive the next questionnaire invite from the organiser roster, receive fresh blind credentials for each questionnaire, submit responses from fresh identities, and observers can recompute the result from public data.</p>
+                <div class="hero-actions">
+                  <a class="button" href="./technical-details.html">Technical details</a>
+                </div>
+              </div>
+              <ol class="flow-list panel" aria-label="One minute flow">
+                <li>An organiser invites a voter or confirms that a voter is eligible.</li>
+                <li>The voter requests fresh blind ballot credentials for this questionnaire, one per ballot index. Large bundled request and issuance DMs can be compressed before encryption, while small bundles stay plain JSON.</li>
+                <li>The organiser or audit proxy signs it without seeing the final credential.</li>
+                <li>The voter submits each ballot index anonymously; grouped questions share one proof, like one multi-part ballot question.</li>
+                <li>Anyone can verify that accepted ballots are valid, unique, and correctly tallied.</li>
+              </ol>
+            </div>
+          </section>
+
+          <section class="section" aria-labelledby="what-this-is">
+        <p class="section-kicker">Purpose</p>
+        <h2 id="what-this-is">What this system is trying to do</h2>
+        <p class="section-intro">It separates two things that are usually hard to combine: eligibility and privacy. The organiser can confirm that a voter is allowed to participate, but should not be able to see how they voted. Observers can independently recompute the result from public data.</p>
+        <div class="mental-model" aria-label="Role model">
+          <div class="mental-column">
+            <h3>Voter</h3>
+            <p>Gets a credential</p>
+            <p>Submits anonymously</p>
+            <p>Keeps private keys local</p>
+          </div>
+          <div class="mental-column">
+            <h3>Organiser</h3>
+            <p>Confirms eligibility</p>
+            <p>Issues blind credential</p>
+            <p>Publishes round metadata</p>
+          </div>
+          <div class="mental-column">
+            <h3>Observer</h3>
+            <p>Recomputes results</p>
+            <p>Checks public ballots</p>
+            <p>Detects duplicates</p>
+          </div>
+        </div>
+          </section>
+
+          <section class="section" aria-labelledby="problem">
+        <p class="section-kicker">Why it matters</p>
+        <h2 id="problem">What problem it solves</h2>
+        <p class="section-intro">Most online voting systems force an uncomfortable tradeoff: either the operator can link voters to votes, or the public cannot independently verify the result. Auditable Voting tries to keep voter privacy while making the count independently checkable. Public questionnaire definitions are the source of truth, while private credential messages carry only credential material and may compress large bundles before NIP-17 encryption.</p>
+        <div class="grid-2">
+          <article class="info-card">
+            <h3>Eligibility</h3>
+            <p>The organiser decides who may take part and issues a ballot credential only to authorised voters.</p>
+          </article>
+          <article class="info-card">
+            <h3>Privacy</h3>
+            <p>The final ballot is submitted from a fresh response identity with a blind credential, not from the invited voter's normal identity.</p>
+          </article>
+        </div>
+          </section>
+
+          <section class="section" aria-labelledby="roles">
+        <p class="section-kicker">Roles</p>
+        <h2 id="roles">Who uses it</h2>
+        <div class="grid-3">
+          <article class="role-card">
+            <h3>For voters</h3>
+            <ul>
+              <li>Open an invite or request ballot access.</li>
+              <li>Wait for a ballot credential.</li>
+              <li>Submit each questionnaire with fresh blind credentials, using the top questionnaire selector and Answer next when several invited questionnaires are waiting.</li>
+            </ul>
+          </article>
+          <article class="role-card">
+            <h3>For organisers</h3>
+            <ul>
+              <li>Create and publish a questionnaire.</li>
+              <li>Invite voters once, then apply that roster to later questionnaires and publish the next questionnaire announcement.</li>
+              <li>Invite voters or approve requests.</li>
+              <li>Issue blind credentials and watch results arrive.</li>
+            </ul>
+          </article>
+          <article class="role-card">
+            <h3>For observers</h3>
+            <ul>
+              <li>Search by questionnaire or organiser identity.</li>
+              <li>Check accepted and rejected public ballots.</li>
+              <li>Recompute the public result stream, with optional local decryption when an organiser nsec is deliberately entered.</li>
+            </ul>
+          </article>
+        </div>
+          </section>
+
+          <section class="section" aria-labelledby="public-private">
+        <p class="section-kicker">Data boundaries</p>
+        <h2 id="public-private">What is public vs private</h2>
+        <div class="grid-2">
+          <article class="info-card">
+            <h3>Public</h3>
+            <ul>
+              <li>Questionnaire definitions and round state.</li>
+              <li>Anonymous public ballot submissions.</li>
+              <li>Organiser accept/reject decisions.</li>
+              <li>Published result summaries.</li>
+            </ul>
+          </article>
+          <article class="info-card">
+            <h3>Private or local</h3>
+            <ul>
+              <li>Voter and organiser signing keys.</li>
+              <li>Token secrets and blinding factors.</li>
+              <li>Unspent ballot credentials.</li>
+              <li>Browser-local recovery state.</li>
+            </ul>
+          </article>
+        </div>
+          </section>
+
+          <section class="section" aria-labelledby="audit">
+        <p class="section-kicker">Auditability</p>
+        <h2 id="audit">What observers can verify</h2>
+        <div class="panel panel-accent">
+          <ul>
+            <li>Which public ballots were accepted.</li>
+            <li>Whether a credential was spent more than once.</li>
+            <li>Whether rejected ballots were rejected for deterministic reasons.</li>
+            <li>Whether the published tally matches the accepted public ballots.</li>
+            <li>Encrypted answer details when the matching organiser nsec is deliberately entered in Observer.</li>
+          </ul>
+        </div>
+          </section>
+
+          <section class="section" aria-labelledby="trust">
+        <p class="section-kicker">Trust model</p>
+        <h2 id="trust">Who has to be trusted</h2>
+        <div class="trust-box panel">
+          <p>The organiser is trusted to decide who may participate.</p>
+          <p>The organiser should not learn how an eligible voter voted.</p>
+          <p>The public does not need to trust the organiser's tally, because observers can recompute the result from public events.</p>
+          <p>The voter must protect their local keys and browser state.</p>
+        </div>
+          </section>
+
+          <section class="section" aria-labelledby="test-vote">
+        <p class="section-kicker">Try it</p>
+        <h2 id="test-vote">Run a test vote</h2>
+        <div class="grid-3">
+          <article class="role-card">
+            <h3>1. Organiser</h3>
+            <p>Open Organiser, invite voters if the same group will answer later questionnaires, set up a questionnaire, publish it, then share invite links from Session. New private links put their bearer code only in <code>#invite_code=...</code>; the app immediately scrubs private-code aliases from the visible URL and retains the code only in the current browser history entry. Previously issued query-string links remain accepted. Every participant is carried into later questionnaires until removed. For follow-up questionnaires, use Add session under Questionnaire; it generates a fresh Questionnaire ID, publishes to invited rows, and publishes one public questionnaire announcement for invited voters to discover.</p>
+          </article>
+          <article class="role-card">
+            <h3>2. Voter</h3>
+            <p>Open the invite as Voter, request ballot access if needed, fill in the questionnaire, and submit.</p>
+          </article>
+          <article class="role-card">
+            <h3>3. Observer</h3>
+            <p>Open Observer and search for the questionnaire ID or organiser identity to verify the public result stream. Observer keeps one live subscription for the selected questionnaire and uses Refresh for an immediate serial backfill. Encrypted answer details can be decrypted locally from Submitted Votes when the matching organiser nsec is supplied.</p>
+          </article>
+        </div>
+        <p>Questionnaires can mix yes/no, multiple-choice, ranked-choice, and free-text questions. Free-text questions can allow optional voter encryption or require organiser-encrypted responses. Ranked-choice results are counted as points, with the highest total preferred: first choice gets one point per available option, later choices count down from there, and unranked options get <code>0</code> points.</p>
+      </section>
+
+          <section class="section" aria-labelledby="limits">
+        <p class="section-kicker">Current status</p>
+        <h2 id="limits">Current limitations</h2>
+        <p class="section-intro">This is experimental software. The design is intended to be auditable, but it should not be treated as production election infrastructure without independent protocol and implementation review.</p>
+        <ul class="limitation-list">
+          <li>Public relay reliability can affect delivery and discovery.</li>
+          <li>Browser-held secret material needs careful handling.</li>
+          <li>The cryptographic design needs external review before production use.</li>
+          <li>Large multi-organiser runs are not yet reliable on the current public relay set.</li>
+        </ul>
+          </section>
+
+          <section class="section" aria-labelledby="technical">
+        <p class="section-kicker">Deeper reading</p>
+        <h2 id="technical">Technical details</h2>
+        <div class="technical-strip">
+          <p>The technical note covers Nostr event flow, NIP-17 private messages, RSABSSA blind credentials, duplicate-spend handling, audit-proxy delegation, relay behaviour, and current implementation limits.</p>
+          <a class="button button-primary" href="./technical-details.html">Open technical details</a>
+        </div>
+          </section>
+        </div>
+      </div>
+    </main>
+    <script>
+      const content = document.getElementById("page-content");
+      const tocList = document.getElementById("toc-list");
+      const tocLinksById = new Map();
+      const headings = content ? [...content.querySelectorAll("h1[id], h2[id]")] : [];
+
+      for (const heading of headings) {
+        const id = heading.id;
+        const text = heading.textContent?.trim() ?? "";
+        if (!id || !text) continue;
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = `#${id}`;
+        link.textContent = text;
+        item.appendChild(link);
+        tocList?.appendChild(item);
+        tocLinksById.set(id, link);
+      }
+
+      const setActiveTocLink = (id) => {
+        if (!id || !tocLinksById.has(id)) {
+          return;
+        }
+        for (const [linkId, link] of tocLinksById) {
+          const active = linkId === id;
+          link.classList.toggle("is-active", active);
+          if (active) {
+            link.setAttribute("aria-current", "location");
+          } else {
+            link.removeAttribute("aria-current");
+          }
+        }
+      };
+
+      const getHashTargetId = () => decodeURIComponent(window.location.hash.replace(/^#/, ""));
+      setActiveTocLink(getHashTargetId() || headings[0]?.id);
+
+      tocList?.addEventListener("click", (event) => {
+        const link = event.target instanceof Element ? event.target.closest("a[href^='#']") : null;
+        if (!link) {
+          return;
+        }
+        setActiveTocLink(link.getAttribute("href")?.slice(1) ?? "");
+      });
+
+      window.addEventListener("hashchange", () => setActiveTocLink(getHashTargetId()));
+
+      const visibleHeadings = new Map();
+      const headingObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const target = entry.target;
+          if (!(target instanceof HTMLElement)) {
+            continue;
+          }
+          if (entry.isIntersecting) {
+            visibleHeadings.set(target.id, entry.boundingClientRect.top);
+          } else {
+            visibleHeadings.delete(target.id);
+          }
+        }
+        if (visibleHeadings.size === 0) {
+          return;
+        }
+        const [activeId] = [...visibleHeadings.entries()].sort((left, right) => left[1] - right[1])[0];
+        setActiveTocLink(activeId);
+      }, {
+        rootMargin: "-12% 0px -70% 0px",
+        threshold: [0, 1],
+      });
+
+      for (const heading of headings) {
+        headingObserver.observe(heading);
+      }
+    </script>
+  </body>
+</html>
